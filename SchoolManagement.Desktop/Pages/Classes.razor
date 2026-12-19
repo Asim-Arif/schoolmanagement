@@ -1,0 +1,105 @@
+@page "/classes"
+
+<div class="container-fluid px-0">
+    <div class="glass-card p-3">
+        <div class="d-flex align-items-center justify-content-between pb-2 mb-3 border-bottom">
+            <div>
+                <h5 class="fw-bold mb-0"><i class="fas fa-chalkboard text-primary me-2"></i> Classes</h5>
+                <small class="text-secondary">Manage classes, order numbers, and campus labels</small>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="LoadClassesAsync">
+                    <i class="fas fa-sync-alt"></i>
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenModal(null)">
+                    <i class="fas fa-plus-circle me-1"></i> Add New Class
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="py-5 text-center text-secondary">
+                <div class="spinner-border text-primary"></div>
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-hover table-sm align-middle mb-0 table-sms" style="font-size: 0.88rem;">
+                    <thead class="table-light text-secondary">
+                        <tr>
+                            <th class="ps-3" style="width: 80px;">ID</th>
+                            <th style="width: 90px;" class="text-center">Class No</th>
+                            <th>Class Name</th>
+                            <th>Description</th>
+                            <th class="text-center" style="width: 140px;">Active Students</th>
+                            <th class="text-center" style="width: 110px;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var cls in classes)
+                        {
+                            <tr>
+                                <td class="ps-3 fw-semibold text-secondary">@cls.EntryID</td>
+                                <td class="text-center">@cls.ClassNo</td>
+                                <td class="fw-bold text-dark">@cls.ClassName</td>
+                                <td class="text-secondary">@cls.ClassDescription</td>
+                                <td class="text-center">
+                                    <span class="badge bg-primary-subtle text-primary rounded-pill px-3">@cls.ActiveStudentCount</span>
+                                </td>
+                                <td class="text-center">
+                                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" @onclick="() => OpenModal(cls)">
+                                        <i class="fas fa-pencil-alt me-1"></i> Edit
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+@if (showModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.45);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 12px;">
+                <div class="modal-header bg-primary text-white py-2 px-3" style="border-radius: 12px 12px 0 0;">
+                    <h6 class="modal-title fw-bold mb-0">
+                        <i class="fas fa-chalkboard me-2"></i> @(editing.EntryID == 0 ? "Add New Class" : $"Edit Class — {editing.ClassName}")
+                    </h6>
+                    <button type="button" class="btn-close btn-close-white" @onclick="CloseModal"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="row g-2">
+                        <div class="col-md-8">
+                            <label class="form-label small fw-bold text-secondary mb-1">Class Name <span class="text-danger">*</span></label>
+                            <input class="form-control form-control-sm" @bind="editing.ClassName" placeholder="e.g. Class I, Tulips, Nine" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-secondary mb-1">Class Sort No</label>
+                            <input type="number" class="form-control form-control-sm" @bind="editing.ClassNo" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-secondary mb-1">Class Code</label>
+                            <input class="form-control form-control-sm" @bind="editing.ClassID" placeholder="Auto" />
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label small fw-bold text-secondary mb-1">Description</label>
+                            <input class="form-control form-control-sm" @bind="editing.ClassDescription" placeholder="Optional note" />
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2 px-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CloseModal">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@isSaving" @onclick="SaveAsync">
+                        <i class="fas fa-save me-1"></i> @(isSaving ? "Saving..." : "Save")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}

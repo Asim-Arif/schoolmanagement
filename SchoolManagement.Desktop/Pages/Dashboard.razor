@@ -1,0 +1,186 @@
+@page "/"
+
+<div class="container-fluid px-0">
+    <!-- Header & Month Selector -->
+    <div class="glass-card p-3 mb-3">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div>
+                <h5 class="fw-bold mb-0 text-dark">
+                    <i class="fas fa-chart-pie text-primary me-2"></i> School Dashboard
+                </h5>
+                <small class="text-secondary">Full Fee &amp; Sibling billing overview, student counts, and daily cash desk</small>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <select class="form-select form-select-sm" style="width: 140px;" @bind="selectedMonth" @bind:after="LoadKpisAsync">
+                    @for (int m = 1; m <= 12; m++)
+                    {
+                        <option value="@m">@(new DateTime(2000, m, 1).ToString("MMMM"))</option>
+                    }
+                </select>
+                <select class="form-select form-select-sm" style="width: 100px;" @bind="selectedYear" @bind:after="LoadKpisAsync">
+                    @for (int y = DateTime.Today.Year + 2; y >= 2016; y--)
+                    {
+                        <option value="@y">@y</option>
+                    }
+                </select>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="LoadKpisAsync" title="Refresh">
+                    <i class="fas fa-sync-alt"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="glass-card p-5 text-center text-secondary">
+            <div class="spinner-border text-primary mb-2"></div>
+            <div>Loading KPIs...</div>
+        </div>
+    }
+    else
+    {
+        <!-- Monthly Template Status Banner -->
+        <div class="alert @(kpi.IsMonthlyTemplateFinalized ? "alert-success" : "alert-warning") border-0 shadow-sm d-flex align-items-center justify-content-between py-2 px-3 mb-3" style="border-radius: 10px;">
+            <div class="small fw-semibold">
+                @if (kpi.IsMonthlyTemplateFinalized)
+                {
+                    <i class="fas fa-check-circle me-2"></i>
+                    <span>Monthly General Template for <strong>@kpi.ActiveMonthLabel</strong> is <strong>Finalized</strong>. You can still customize per-class overrides or generate vouchers.</span>
+                }
+                else
+                {
+                    <i class="fas fa-exclamation-triangle me-2"></i>
+                    <span>Monthly General Template for <strong>@kpi.ActiveMonthLabel</strong> is <strong>Not Finalized Yet</strong>. Finalize it before generating vouchers for this month.</span>
+                }
+            </div>
+            <a href="/fee-templates" class="btn btn-sm @(kpi.IsMonthlyTemplateFinalized ? "btn-outline-success" : "btn-warning fw-semibold")">
+                <i class="fas fa-sliders-h me-1"></i> Open Monthly Template
+            </a>
+        </div>
+
+        <!-- Row 1: Student Counts (Full Fee vs Sibling) -->
+        <div class="row g-3 mb-3">
+            <div class="col-md-3">
+                <div class="kpi-card border-start border-4 border-primary">
+                    <div class="kpi-label">Total Active Students</div>
+                    <div class="kpi-value mt-1">@kpi.TotalActiveStudents.ToString("N0")</div>
+                    <div class="small text-secondary mt-1"><i class="fas fa-chalkboard me-1"></i> Across @kpi.TotalClasses Classes</div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="kpi-card border-start border-4 border-info">
+                    <div class="kpi-label">Full Fee Students</div>
+                    <div class="kpi-value mt-1 text-info">@kpi.FullFeeStudentsCount.ToString("N0")</div>
+                    <div class="small text-secondary mt-1">Regular non-sibling enrollment</div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="kpi-card border-start border-4 border-warning">
+                    <div class="kpi-label">Sibling Students</div>
+                    <div class="kpi-value mt-1 text-warning">@kpi.SiblingStudentsCount.ToString("N0")</div>
+                    <div class="small text-secondary mt-1">Grouped by Father CNIC</div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="kpi-card border-start border-4 border-success">
+                    <div class="kpi-label">Today's Net Cash</div>
+                    <div class="kpi-value mt-1 text-success">Rs. @kpi.TodayNetCash.ToString("N0")</div>
+                    <div class="small text-secondary mt-1">In: @kpi.TodayFeeReceived.ToString("N0") | Exp: @kpi.TodayExpenses.ToString("N0")</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Row 2: Full Fee vs Sibling Billing & Collection KPIs -->
+        <div class="row g-3 mb-3">
+            <!-- Full Fee KPI Card -->
+            <div class="col-lg-6">
+                <div class="glass-card p-3 h-100">
+                    <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+                        <h6 class="fw-bold mb-0 text-primary">
+                            <i class="fas fa-user-tie me-2"></i> Full Fee KPIs — @kpi.ActiveMonthLabel
+                        </h6>
+                        <span class="badge bg-primary-subtle text-primary">@GetPercent(kpi.FullFeeCollected, kpi.FullFeeBilled)% Collected</span>
+                    </div>
+                    <div class="row g-2 text-center mt-1">
+                        <div class="col-4">
+                            <div class="p-2 rounded-3 bg-light">
+                                <div class="small text-secondary fw-semibold">Billed</div>
+                                <div class="fw-bold fs-6 text-dark">Rs. @kpi.FullFeeBilled.ToString("N0")</div>
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="p-2 rounded-3 bg-success-subtle">
+                                <div class="small text-success fw-semibold">Collected</div>
+                                <div class="fw-bold fs-6 text-success">Rs. @kpi.FullFeeCollected.ToString("N0")</div>
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="p-2 rounded-3 bg-danger-subtle">
+                                <div class="small text-danger fw-semibold">Pending</div>
+                                <div class="fw-bold fs-6 text-danger">Rs. @kpi.FullFeePending.ToString("N0")</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sibling KPI Card -->
+            <div class="col-lg-6">
+                <div class="glass-card p-3 h-100">
+                    <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+                        <h6 class="fw-bold mb-0 text-warning-emphasis">
+                            <i class="fas fa-users me-2"></i> Sibling KPIs — @kpi.ActiveMonthLabel
+                        </h6>
+                        <span class="badge bg-warning-subtle text-warning-emphasis">@GetPercent(kpi.SiblingCollected, kpi.SiblingBilled)% Collected</span>
+                    </div>
+                    <div class="row g-2 text-center mt-1">
+                        <div class="col-4">
+                            <div class="p-2 rounded-3 bg-light">
+                                <div class="small text-secondary fw-semibold">Billed</div>
+                                <div class="fw-bold fs-6 text-dark">Rs. @kpi.SiblingBilled.ToString("N0")</div>
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="p-2 rounded-3 bg-success-subtle">
+                                <div class="small text-success fw-semibold">Collected</div>
+                                <div class="fw-bold fs-6 text-success">Rs. @kpi.SiblingCollected.ToString("N0")</div>
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="p-2 rounded-3 bg-danger-subtle">
+                                <div class="small text-danger fw-semibold">Pending</div>
+                                <div class="fw-bold fs-6 text-danger">Rs. @kpi.SiblingPending.ToString("N0")</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Combined Totals & Quick Actions -->
+        <div class="glass-card p-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div class="d-flex flex-wrap gap-4">
+                    <div>
+                        <span class="small text-secondary d-block">Combined Billed</span>
+                        <strong class="fs-5">Rs. @kpi.TotalBilled.ToString("N0")</strong>
+                    </div>
+                    <div>
+                        <span class="small text-secondary d-block">Combined Collected</span>
+                        <strong class="fs-5 text-success">Rs. @kpi.TotalCollected.ToString("N0")</strong>
+                    </div>
+                    <div>
+                        <span class="small text-secondary d-block">Combined Pending</span>
+                        <strong class="fs-5 text-danger">Rs. @kpi.TotalPending.ToString("N0")</strong>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="/fee-templates" class="btn btn-outline-primary btn-sm"><i class="fas fa-sliders-h me-1"></i> Monthly Template</a>
+                    <a href="/fee-vouchers" class="btn btn-primary btn-sm"><i class="fas fa-file-invoice-dollar me-1"></i> Fee Vouchers</a>
+                    <a href="/receive-fee" class="btn btn-success btn-sm"><i class="fas fa-hand-holding-usd me-1"></i> Receive Fee</a>
+                    <a href="/students" class="btn btn-outline-secondary btn-sm"><i class="fas fa-user-graduate me-1"></i> Students</a>
+                </div>
+            </div>
+        </div>
+    }
+</div>

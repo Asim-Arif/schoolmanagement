@@ -1,0 +1,130 @@
+@page "/receive-fee-advance"
+@inject IFeeReceivingService ReceivingService
+@inject IStudentService StudentService
+@inject ToastService ToastService
+
+<div class="container-fluid px-0">
+    <div class="row g-3">
+        <div class="col-lg-5">
+            <div class="glass-card p-3">
+                <h5 class="fw-bold pb-2 mb-3 border-bottom"><i class="fas fa-wallet text-primary me-2"></i> Receive Advance Fee</h5>
+
+                <div class="mb-2">
+                    <label class="form-label small fw-bold text-secondary mb-1">Search Student</label>
+                    <input class="form-control form-control-sm" @bind="studentSearch" @bind:event="oninput" placeholder="Filter student list..." />
+                </div>
+
+                <div class="mb-2">
+                    <label class="form-label small fw-bold text-secondary mb-1">Student <span class="text-danger">*</span></label>
+                    <select class="form-select form-select-sm" @bind="selectedStudentId" @bind:after="OnStudentChangedAsync">
+                        <option value="0">-- Select Student --</option>
+                        @foreach (var s in FilteredStudents)
+                        {
+                            <option value="@s.EntryID">@s.StudentName (@s.ClassName @s.Section) [ID #@s.EntryID]</option>
+                        }
+                    </select>
+                </div>
+
+                @if (selectedStudentId > 0)
+                {
+                    <div class="alert alert-info py-2 px-3 small mb-2">
+                        Current Unadjusted Advance Balance: <strong>Rs. @currentBalance.ToString("N0")</strong>
+                    </div>
+                }
+
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <label class="form-label small fw-bold text-secondary mb-1">Date</label>
+                        <input type="date" class="form-control form-control-sm" @bind="dt" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-bold text-secondary mb-1">Advance Amount (Rs.)</label>
+                        <input type="number" class="form-control form-control-sm fw-bold" @bind="amount" />
+                    </div>
+                </div>
+
+                <button type="button" class="btn btn-primary btn-sm w-100" disabled="@isSaving" @onclick="SaveAsync">
+                    <i class="fas fa-save me-1"></i> @(isSaving ? "Saving..." : "Save Advance Payment")
+                </button>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            <div class="glass-card p-3">
+                <h6 class="fw-bold pb-2 mb-3 border-bottom">Recent Advance Payments</h6>
+                <div class="table-responsive" style="max-height: 60vh; overflow-y: auto;">
+                    <table class="table table-sm table-hover align-middle mb-0 table-sms" style="font-size: 0.87rem;">
+                        <thead class="table-light text-secondary">
+                            <tr>
+                                <th>Date</th>
+                                <th>Student</th>
+                                <th>Class</th>
+                                <th class="text-end">Amount (Rs.)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var a in recentAdvances)
+                            {
+                                <tr>
+                                    <td>@a.DT.ToString("dd-MMM-yyyy")</td>
+                                    <td class="fw-semibold">@a.StudentName</td>
+                                    <td>@a.ClassName</td>
+                                    <td class="text-end fw-bold text-success">@a.Amount.ToString("N0")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<StudentModel> students = new();
+    private List<AdvanceEntryDto> recentAdvances = new();
+    private string studentSearch = string.Empty;
+    private int selectedStudentId;
+    private int currentBalance;
+    private DateTime dt = DateTime.Today;
+    private int amount;
+    private bool isSaving;
+
+    private IEnumerable<StudentModel> FilteredStudents =>
+        string.IsNullOrWhiteSpace(studentSearch)
+            ? students
+            : students.Where(s => s.StudentName.Contains(studentSearch, StringComparison.OrdinalIgnoreCase) || s.EntryID.ToString().Contains(studentSearch));
+
+    protected override async Task OnInitializedAsync()
+    {
+        students = await StudentService.GetStudentsAsync(new StudentFilter { ShowInactive = false });
+        recentAdvances = await ReceivingService.GetRecentAdvancesAsync();
+    }
+
+    private async Task OnStudentChangedAsync()
+    {
+        currentBalance = selectedStudentId > 0 ? await ReceivingService.GetStudentAdvanceBalanceAsync(selectedStudentId) : 0;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (isSaving) return;
+        isSaving = true;
+        try
+        {
+            await ReceivingService.SaveAdvanceAsync(selectedStudentId, dt, amount);
+            ToastService.ShowSuccess("Saved", $"Advance of Rs. {amount:N0} recorded.");
+            amount = 0;
+            recentAdvances = await ReceivingService.GetRecentAdvancesAsync();
+            await OnStudentChangedAsync();
+        }
+        catch (Exception ex)
+        {
+            ToastService.ShowError("Error", ex.Message);
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}

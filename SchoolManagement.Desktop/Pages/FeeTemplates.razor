@@ -1,0 +1,351 @@
+@page "/fee-templates"
+
+<div class="container-fluid px-0">
+    <div class="glass-card p-3">
+        <!-- Header & Month Selector -->
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-2 mb-3 border-bottom">
+            <div>
+                <h5 class="fw-bold mb-0"><i class="fas fa-sliders-h text-primary me-2"></i> Fee Voucher Templates</h5>
+                <small class="text-secondary">Step 1: Global General Template → Step 2: Finalize Monthly Template → Step 3: Per-Class Monthly Overrides</small>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <select class="form-select form-select-sm" style="width: 140px;" @bind="selectedMonth" @bind:after="LoadAllForMonthAsync">
+                    @for (int m = 1; m <= 12; m++)
+                    {
+                        <option value="@m">@(new DateTime(2000, m, 1).ToString("MMMM"))</option>
+                    }
+                </select>
+                <select class="form-select form-select-sm" style="width: 100px;" @bind="selectedYear" @bind:after="LoadAllForMonthAsync">
+                    @for (int y = DateTime.Today.Year + 2; y >= 2016; y--)
+                    {
+                        <option value="@y">@y</option>
+                    }
+                </select>
+            </div>
+        </div>
+
+        <!-- Tabs -->
+        <ul class="nav nav-tabs mb-3">
+            <li class="nav-item">
+                <button type="button" class="nav-link @(activeTab == "Monthly" ? "active fw-bold" : "")" @onclick='() => activeTab = "Monthly"'>
+                    <i class="fas fa-calendar-check me-1"></i> Monthly General Template (@MonthLabel)
+                    @if (isFinalized)
+                    {
+                        <span class="badge bg-success ms-1">Finalized</span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-warning text-dark ms-1">Draft</span>
+                    }
+                </button>
+            </li>
+            <li class="nav-item">
+                <button type="button" class="nav-link @(activeTab == "Matrix" ? "active fw-bold" : "")" @onclick="SwitchToMatrixTabAsync">
+                    <i class="fas fa-table me-1"></i> Class-wise Bulk Amounts (@MonthLabel)
+                </button>
+            </li>
+            <li class="nav-item">
+                <button type="button" class="nav-link @(activeTab == "PerClass" ? "active fw-bold" : "")" @onclick="SwitchToPerClassTabAsync">
+                    <i class="fas fa-chalkboard me-1"></i> Edit Single Class (@MonthLabel)
+                </button>
+            </li>
+            <li class="nav-item">
+                <button type="button" class="nav-link @(activeTab == "Global" ? "active fw-bold" : "")" @onclick="SwitchToGlobalTabAsync">
+                    <i class="fas fa-globe me-1"></i> Global General Template
+                </button>
+            </li>
+        </ul>
+
+        @if (isLoading)
+        {
+            <div class="py-5 text-center text-secondary"><div class="spinner-border text-primary"></div></div>
+        }
+        else if (activeTab == "Monthly")
+        {
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+                <div class="small text-secondary">
+                    @if (isFinalized)
+                    {
+                        <span class="text-success fw-semibold"><i class="fas fa-lock me-1"></i> Finalized — ready for voucher generation. You can still customize individual classes in the Class-wise tabs.</span>
+                    }
+                    else
+                    {
+                        <span>Edit the descriptions and default amounts for <strong>@MonthLabel</strong>, then click <strong>Finalize Monthly Template</strong>.</span>
+                    }
+                </div>
+                <div class="d-flex gap-2">
+                    @if (isFinalized)
+                    {
+                        <button type="button" class="btn btn-outline-warning btn-sm" disabled="@isSaving" @onclick="UnlockMonthlyAsync">
+                            <i class="fas fa-unlock me-1"></i> Unlock to Edit
+                        </button>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-outline-primary btn-sm" disabled="@isSaving" @onclick="() => SaveMonthlyAsync(false)">
+                            <i class="fas fa-save me-1"></i> Save Draft
+                        </button>
+                        <button type="button" class="btn btn-success btn-sm" disabled="@isSaving" @onclick="() => SaveMonthlyAsync(true)">
+                            <i class="fas fa-check-circle me-1"></i> Finalize Monthly Template
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered align-middle mb-0 table-sms" style="font-size: 0.88rem;">
+                    <thead class="table-light text-secondary">
+                        <tr>
+                            <th style="width: 60px;" class="text-center">ID</th>
+                            <th style="width: 75px;" class="text-center">Order</th>
+                            <th>Voucher Line Description</th>
+                            <th style="width: 130px;" class="text-center">Type</th>
+                            <th style="width: 150px;" class="text-end">Default Amount</th>
+                            <th style="width: 85px;" class="text-center">Include</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in monthlyItems)
+                        {
+                            <tr class="@(item.FieldType == 1 ? "table-secondary" : "")">
+                                <td class="text-center text-secondary">@item.FV_T_RefID</td>
+                                <td><input type="number" class="form-control form-control-sm text-center" @bind="item.SortOrder" disabled="@isFinalized" /></td>
+                                <td><input class="form-control form-control-sm" @bind="item.Description" disabled="@isFinalized" /></td>
+                                <td class="text-center">
+                                    <span class="badge @(item.FieldType == 1 ? "bg-dark" : item.FieldType == 2 ? "bg-warning text-dark" : "bg-primary-subtle text-primary")">
+                                        @(item.FieldType == 1 ? "Total/SubTotal" : item.FieldType == 2 ? "Discount (-)" : "Charge (+)")
+                                    </span>
+                                </td>
+                                <td>
+                                    @if (item.FieldType == 1 || item.FV_T_RefID is 1 or 5 or 8 or 11)
+                                    {
+                                        <span class="small text-muted d-block text-end">Auto-calculated</span>
+                                    }
+                                    else
+                                    {
+                                        <input type="number" class="form-control form-control-sm text-end" @bind="item.DefaultAmount" disabled="@isFinalized" />
+                                    }
+                                </td>
+                                <td class="text-center">
+                                    <input class="form-check-input" type="checkbox" @bind="item.IsActive" disabled="@(isFinalized || item.IsSystem)" />
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else if (activeTab == "Matrix")
+        {
+            <!-- All-Classes Bulk Matrix (Solves Book Pack / Note Books in 30 seconds!) -->
+            <div class="row g-2 mb-3 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold text-secondary mb-1">Select Fee Head</label>
+                    <select class="form-select form-select-sm" @bind="selectedMatrixHeadId" @bind:after="LoadMatrixAsync">
+                        @foreach (var h in monthlyItems.Where(x => x.FieldType != 1))
+                        {
+                            <option value="@h.FV_T_RefID">[@h.FV_T_RefID] @h.Description</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label small fw-bold text-secondary mb-1">Voucher Line Label (Optional Custom Title for @MonthLabel)</label>
+                    <input class="form-control form-control-sm" @bind="matrixCustomDescription" placeholder="e.g. Book pack Amount for new session 2027-2028" />
+                </div>
+                <div class="col-md-3 d-flex justify-content-end">
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@isSaving" @onclick="SaveMatrixAsync">
+                        <i class="fas fa-save me-1"></i> @(isSaving ? "Saving..." : "Save Class Amounts")
+                    </button>
+                </div>
+            </div>
+
+            <div class="form-check form-switch mb-3">
+                <input class="form-check-input" type="checkbox" id="chkApplyExisting" @bind="applyMatrixToExistingVouchers" />
+                <label class="form-check-label small fw-semibold text-primary" for="chkApplyExisting">
+                    Also update already-generated vouchers for <strong>@MonthLabel</strong> (automatically recalculates Sub-Total &amp; Total)
+                </label>
+            </div>
+
+            <div class="table-responsive" style="max-height: 55vh; overflow-y: auto;">
+                <table class="table table-sm table-bordered table-hover align-middle mb-0 table-sms" style="font-size: 0.88rem;">
+                    <thead class="table-light text-secondary sticky-top">
+                        <tr>
+                            <th style="width: 70px;" class="text-center">Class #</th>
+                            <th>Class Name</th>
+                            <th style="width: 180px;" class="text-end">Amount for @MonthLabel (Rs.)</th>
+                            <th style="width: 100px;" class="text-center">Active</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in matrixRows)
+                        {
+                            <tr>
+                                <td class="text-center text-secondary">@r.ClassNo</td>
+                                <td class="fw-semibold">@r.ClassName</td>
+                                <td>
+                                    <input type="number" class="form-control form-control-sm text-end fw-semibold" @bind="r.Amount" />
+                                </td>
+                                <td class="text-center">
+                                    <input class="form-check-input" type="checkbox" @bind="r.IsActive" />
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else if (activeTab == "PerClass")
+        {
+            <div class="row g-2 mb-3 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold text-secondary mb-1">Select Class to Customize for @MonthLabel</label>
+                    <select class="form-select form-select-sm" @bind="selectedOverrideClassId" @bind:after="LoadPerClassOverridesAsync">
+                        @foreach (var c in classes)
+                        {
+                            <option value="@c.EntryID">@c.ClassName</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-8 d-flex justify-content-end">
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@isSaving" @onclick="SavePerClassOverridesAsync">
+                        <i class="fas fa-save me-1"></i> Save Class Template
+                    </button>
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered align-middle mb-0 table-sms" style="font-size: 0.88rem;">
+                    <thead class="table-light text-secondary">
+                        <tr>
+                            <th style="width: 60px;" class="text-center">ID</th>
+                            <th>Class-Specific Description</th>
+                            <th style="width: 160px;" class="text-end">Class Amount (Rs.)</th>
+                            <th style="width: 90px;" class="text-center">Include</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var o in perClassItems)
+                        {
+                            <tr class="@(o.FieldType == 1 ? "table-secondary" : "")">
+                                <td class="text-center text-secondary">@o.FV_T_RefID</td>
+                                <td><input class="form-control form-control-sm" @bind="o.Description" /></td>
+                                <td>
+                                    @if (o.FieldType == 1 || o.FV_T_RefID is 1 or 5 or 8 or 11)
+                                    {
+                                        <span class="small text-muted d-block text-end">Auto-calculated</span>
+                                    }
+                                    else
+                                    {
+                                        <input type="number" class="form-control form-control-sm text-end" @bind="o.Amount" />
+                                    }
+                                </td>
+                                <td class="text-center">
+                                    <input class="form-check-input" type="checkbox" @bind="o.IsActive" disabled="@(o.FieldType == 1)" />
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else if (activeTab == "Global")
+        {
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <small class="text-secondary">Master list of fee heads used to initialize every new month's General Template.</small>
+                <button type="button" class="btn btn-success btn-sm" @onclick="() => OpenGlobalModal(null)">
+                    <i class="fas fa-plus-circle me-1"></i> Add Fee Head
+                </button>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-sm table-hover table-bordered align-middle mb-0 table-sms" style="font-size: 0.88rem;">
+                    <thead class="table-light text-secondary">
+                        <tr>
+                            <th style="width: 60px;" class="text-center">ID</th>
+                            <th style="width: 70px;" class="text-center">Order</th>
+                            <th>Description</th>
+                            <th style="width: 130px;" class="text-center">Type</th>
+                            <th style="width: 120px;" class="text-end">Default Amt</th>
+                            <th style="width: 90px;" class="text-center">Status</th>
+                            <th style="width: 90px;" class="text-center">Edit</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var g in globalItems)
+                        {
+                            <tr>
+                                <td class="text-center text-secondary">@g.EntryID</td>
+                                <td class="text-center">@g.SortOrder</td>
+                                <td class="fw-semibold">
+                                    @g.Description
+                                    @if (g.IsSystem)
+                                    {
+                                        <span class="badge bg-light text-secondary border ms-1">System</span>
+                                    }
+                                </td>
+                                <td class="text-center">@(g.FieldType == 1 ? "Total/SubTotal" : g.FieldType == 2 ? "Discount (-)" : "Charge (+)")</td>
+                                <td class="text-end">@g.DefaultAmount.ToString("N0")</td>
+                                <td class="text-center">
+                                    <span class="badge @(g.IsActive ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary")">
+                                        @(g.IsActive ? "Active" : "Hidden")
+                                    </span>
+                                </td>
+                                <td class="text-center">
+                                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" @onclick="() => OpenGlobalModal(g)">
+                                        <i class="fas fa-pencil-alt"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+@if (showGlobalModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.45);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 12px;">
+                <div class="modal-header bg-primary text-white py-2 px-3">
+                    <h6 class="modal-title fw-bold mb-0">@(editingGlobal.EntryID == 0 ? "Add New Fee Head" : "Edit Fee Head")</h6>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => showGlobalModal = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold text-secondary mb-1">Description <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="editingGlobal.Description" />
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-4">
+                            <label class="form-label small fw-bold text-secondary mb-1">Type</label>
+                            <select class="form-select form-select-sm" @bind="editingGlobal.FieldType" disabled="@editingGlobal.IsSystem">
+                                <option value="0">Charge (+)</option>
+                                <option value="2">Discount (-)</option>
+                                <option value="1">Total / SubTotal</option>
+                            </select>
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label small fw-bold text-secondary mb-1">Default Amount</label>
+                            <input type="number" class="form-control form-control-sm" @bind="editingGlobal.DefaultAmount" />
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label small fw-bold text-secondary mb-1">Sort Order</label>
+                            <input type="number" class="form-control form-control-sm" @bind="editingGlobal.SortOrder" />
+                        </div>
+                    </div>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="chkGlobalAct" @bind="editingGlobal.IsActive" disabled="@editingGlobal.IsSystem" />
+                        <label class="form-check-label small fw-semibold" for="chkGlobalAct">Active</label>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2 px-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => showGlobalModal = false">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@isSaving" @onclick="SaveGlobalModalAsync">Save</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}

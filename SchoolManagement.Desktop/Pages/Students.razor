@@ -1,0 +1,447 @@
+@page "/students"
+
+<div class="container-fluid px-0">
+    <div class="glass-card p-3">
+        <!-- Header & Filters -->
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-2 mb-3 border-bottom">
+            <div>
+                <h5 class="fw-bold mb-0"><i class="fas fa-user-graduate text-primary me-2"></i> Student List</h5>
+                <small class="text-secondary">
+                    Showing <strong>@students.Count</strong> students
+                    (Full Fee: <strong>@students.Count(s => !s.Sibling)</strong> | Sibling: <strong>@students.Count(s => s.Sibling)</strong>)
+                </small>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(students.Count == 0)" @onclick="PrintStudentListAsync" title="Print Filtered Student List">
+                    <i class="fas fa-print me-1"></i> Print List
+                </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="LoadStudentsAsync" title="Refresh">
+                    <i class="fas fa-sync-alt"></i>
+                </button>
+                <button type="button" class="btn btn-success btn-sm" @onclick="() => OpenStudentModal(null)">
+                    <i class="fas fa-plus-circle me-1"></i> Add New Student
+                </button>
+            </div>
+        </div>
+
+        <!-- Filter Row -->
+        <div class="row g-2 mb-3 align-items-end">
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-secondary mb-1">Class</label>
+                <select class="form-select form-select-sm" @bind="selectedClassId" @bind:after="OnClassFilterChangedAsync">
+                    <option value="0">&lt;All Classes&gt;</option>
+                    @foreach (var c in classes)
+                    {
+                        <option value="@c.EntryID">@c.ClassName</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-secondary mb-1">Section</label>
+                <select class="form-select form-select-sm" @bind="filter.Section" @bind:after="LoadStudentsAsync">
+                    <option value="">&lt;All Sections&gt;</option>
+                    @foreach (var sec in sections)
+                    {
+                        <option value="@sec">@sec</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-secondary mb-1">Fee Category</label>
+                <select class="form-select form-select-sm" @bind="filter.SiblingMode" @bind:after="LoadStudentsAsync">
+                    <option value="All">All Students</option>
+                    <option value="FullFee">Full Fee Only</option>
+                    <option value="Sibling">Sibling Only</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-bold text-secondary mb-1">Search</label>
+                <input class="form-control form-control-sm" placeholder="ID, Name, Father, CNIC, Phone..."
+                       @bind="filter.SearchText" @bind:event="oninput" @onkeydown="OnSearchKeyDown" />
+            </div>
+            <div class="col-md-3 d-flex align-items-center justify-content-between gap-2 pb-1">
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" id="chkShowInactive" @bind="filter.ShowInactive" @bind:after="LoadStudentsAsync" />
+                    <label class="form-check-label small fw-semibold" for="chkShowInactive">Show Inactive</label>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" @onclick="LoadStudentsAsync">
+                    <i class="fas fa-search me-1"></i> Filter
+                </button>
+            </div>
+        </div>
+
+        <!-- Students Table -->
+        @if (isLoading)
+        {
+            <div class="py-5 text-center text-secondary">
+                <div class="spinner-border text-primary"></div>
+            </div>
+        }
+        else if (students.Count == 0)
+        {
+            <div class="py-5 text-center text-muted">No students match the selected filters.</div>
+        }
+        else
+        {
+            <div class="table-responsive" style="max-height: 62vh; overflow-y: auto;">
+                <table class="table table-hover table-sm align-middle mb-0 table-sms" style="font-size: 0.86rem;">
+                    <thead class="table-light text-secondary sticky-top" style="z-index: 2;">
+                        <tr>
+                            <th class="ps-2" style="width: 65px;">ID</th>
+                            <th>Student Name</th>
+                            <th>Father Name / CNIC</th>
+                            <th>Class / Sec</th>
+                            <th>Phone</th>
+                            <th class="text-end">Tuition</th>
+                            <th class="text-end">Van</th>
+                            <th class="text-center">Type</th>
+                            <th class="text-center">Status</th>
+                            <th class="text-center" style="width: 210px;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var s in students)
+                        {
+                            <tr class="@(s.Active ? "" : "table-light text-muted")">
+                                <td class="ps-2 fw-semibold">@s.EntryID</td>
+                                <td class="fw-bold @(s.Active ? "text-dark" : "text-danger text-decoration-line-through")">@s.StudentName</td>
+                                <td>
+                                    <div>@s.FatherName</div>
+                                    @if (!string.IsNullOrWhiteSpace(s.FatherCNIC))
+                                    {
+                                        <small class="text-secondary">@s.FatherCNIC</small>
+                                    }
+                                </td>
+                                <td>@s.ClassName <span class="badge bg-light text-dark border">@s.Section</span></td>
+                                <td>@s.CellPhoneNo</td>
+                                <td class="text-end fw-semibold">@s.MonthlyTutionFee.ToString("N0")</td>
+                                <td class="text-end">@(s.VanCharges > 0 ? s.VanCharges.ToString("N0") : "-")</td>
+                                <td class="text-center">
+                                    @if (s.Sibling)
+                                    {
+                                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Sibling</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">Full Fee</span>
+                                    }
+                                </td>
+                                <td class="text-center">
+                                    <span class="badge @(s.Active ? "bg-success-subtle text-success" : "bg-danger-subtle text-danger") rounded-pill">
+                                        @(s.Active ? "Active" : "Inactive")
+                                    </span>
+                                </td>
+                                <td class="text-center">
+                                    <div class="btn-group btn-group-sm">
+                                        <button type="button" class="btn btn-outline-primary py-0 px-2" @onclick="() => OpenStudentModal(s.EntryID)" title="Edit Student">
+                                            <i class="fas fa-pencil-alt"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-outline-info py-0 px-2" @onclick="() => OpenAdmissionVoucherModal(s)" title="Admission Fee Voucher">
+                                            <i class="fas fa-file-invoice"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-outline-secondary py-0 px-2" @onclick="() => PrintStudentReceivingHistoryAsync(s)" title="Print Fee Receiving Detail">
+                                            <i class="fas fa-receipt"></i>
+                                        </button>
+                                        <button type="button" class="btn @(s.Active ? "btn-outline-danger" : "btn-outline-success") py-0 px-2"
+                                                @onclick="() => OpenToggleActiveModal(s)"
+                                                title="@(s.Active ? "Make Inactive" : "Activate Student")">
+                                            <i class="fas @(s.Active ? "fa-user-slash" : "fa-user-check")"></i>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<!-- Add / Edit Student Modal -->
+@if (showStudentModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.45);">
+        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 12px;">
+                <div class="modal-header bg-primary text-white py-2 px-3">
+                    <h6 class="modal-title fw-bold mb-0">
+                        <i class="fas fa-user-graduate me-2"></i> @(editingStudent.EntryID == 0 ? "Add New Student" : $"Edit Student #{editingStudent.EntryID} — {editingStudent.StudentName}")
+                    </h6>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => showStudentModal = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <ul class="nav nav-tabs mb-3">
+                        <li class="nav-item">
+                            <button type="button" class="nav-link @(studentTab == "Basic" ? "active fw-bold" : "")" @onclick='() => studentTab = "Basic"'>Basic &amp; Fee Info</button>
+                        </li>
+                        <li class="nav-item">
+                            <button type="button" class="nav-link @(studentTab == "Parents" ? "active fw-bold" : "")" @onclick='() => studentTab = "Parents"'>Parents &amp; Guardian</button>
+                        </li>
+                    </ul>
+
+                    @if (studentTab == "Basic")
+                    {
+                        <div class="row g-2">
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-secondary mb-1">Student Name <span class="text-danger">*</span></label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.StudentName" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-secondary mb-1">Class <span class="text-danger">*</span></label>
+                                <select class="form-select form-select-sm" @bind="editingStudent.ClassID">
+                                    <option value="0">-- Select Class --</option>
+                                    @foreach (var c in classes)
+                                    {
+                                        <option value="@c.EntryID">@c.ClassName</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold text-secondary mb-1">Section</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.Section" placeholder="A" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-secondary mb-1">Gender</label>
+                                <select class="form-select form-select-sm" @bind="editingStudent.Gender">
+                                    <option value="Male">Male</option>
+                                    <option value="Female">Female</option>
+                                </select>
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-secondary mb-1">Date of Birth</label>
+                                <input type="date" class="form-control form-control-sm" @bind="editingStudent.DOB" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-secondary mb-1">Admission Date</label>
+                                <input type="date" class="form-control form-control-sm" @bind="editingStudent.DTAdmission" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-secondary mb-1">Cell / WhatsApp Phone</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.CellPhoneNo" placeholder="03XXXXXXXXX" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-secondary mb-1">Alternate Phone</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.AlternatePhoneNo" />
+                            </div>
+
+                            <div class="col-md-8">
+                                <label class="form-label small fw-bold text-secondary mb-1">Mailing Address</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.MailingAddress" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-secondary mb-1">Email</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.Email" />
+                            </div>
+
+                            <div class="col-12"><hr class="my-2" /></div>
+
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-secondary mb-1">Monthly Tuition Fee (Rs.)</label>
+                                <input type="number" class="form-control form-control-sm" @bind="editingStudent.MonthlyTutionFee" />
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold text-secondary mb-1">Van Charges (Rs.)</label>
+                                <input type="number" class="form-control form-control-sm" @bind="editingStudent.VanCharges" />
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold text-secondary mb-1">Van No</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.VanNo" />
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold text-secondary mb-1">Opening Pending (Rs.)</label>
+                                <input type="number" class="form-control form-control-sm" @bind="editingStudent.PendingCharges" />
+                            </div>
+                            <div class="col-md-3 d-flex align-items-end pb-1">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="chkSibling" @bind="editingStudent.Sibling" />
+                                    <label class="form-check-label small fw-bold" for="chkSibling">Sibling Student (Grouped Voucher)</label>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="row g-2">
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-secondary mb-1">Father Name</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.FatherName" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-secondary mb-1">Father CNIC (Used for Sibling Grouping)</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.FatherCNIC" placeholder="33302-XXXXXXX-X" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-secondary mb-1">Father Occupation</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.FatherOccupation" />
+                            </div>
+                            <div class="col-md-8">
+                                <label class="form-label small fw-bold text-secondary mb-1">Father Work Address</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.FatherWorkAddress" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-secondary mb-1">Father Work Phone</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.FatherWorkPhoneNo" />
+                            </div>
+
+                            <div class="col-12"><hr class="my-2" /></div>
+
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-secondary mb-1">Mother Name</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.MotherName" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-secondary mb-1">Mother CNIC</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.MotherCNIC" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-secondary mb-1">Mother Occupation</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.MotherOccupation" />
+                            </div>
+
+                            <div class="col-12"><hr class="my-2" /></div>
+
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-secondary mb-1">Guardian Name</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.GuardianName" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-secondary mb-1">Guardian CNIC</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.GuardianCNIC" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-secondary mb-1">Guardian Phone</label>
+                                <input class="form-control form-control-sm" @bind="editingStudent.GuardianWorkPhoneNo" />
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer bg-light py-2 px-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => showStudentModal = false">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@isSaving" @onclick="SaveStudentAsync">
+                        <i class="fas fa-save me-1"></i> @(isSaving ? "Saving..." : "Save Student")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Activate / Deactivate Student Modal -->
+@if (showInactiveModal && targetStudent != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.45);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 12px;">
+                <div class="modal-header @(targetStudent.Active ? "bg-danger" : "bg-success") text-white py-2 px-3">
+                    <h6 class="modal-title fw-bold mb-0">
+                        <i class="fas @(targetStudent.Active ? "fa-user-slash" : "fa-user-check") me-2"></i>
+                        @(targetStudent.Active ? "Deactivate Student" : "Reactivate Student")
+                    </h6>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => showInactiveModal = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <p class="small mb-3">Student: <strong>@targetStudent.StudentName</strong> (@targetStudent.ClassName - @targetStudent.Section)</p>
+                    @if (targetStudent.Active)
+                    {
+                        <div class="mb-2">
+                            <label class="form-label small fw-bold text-secondary mb-1">Discontinuation Date</label>
+                            <input type="date" class="form-control form-control-sm" @bind="inactiveDate" />
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-bold text-secondary mb-1">Reason <span class="text-danger">*</span></label>
+                            <select class="form-select form-select-sm" @bind="inactiveReasonId">
+                                @foreach (var r in inactiveReasons)
+                                {
+                                    <option value="@r.EntryID">@r.Reason</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="mb-0">
+                            <label class="form-label small fw-bold text-secondary mb-1">Remarks <span class="text-danger">*</span></label>
+                            <textarea class="form-control form-control-sm" rows="2" @bind="inactiveRemarks" placeholder="Enter remarks..."></textarea>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="alert alert-success small mb-0">This student will be marked <strong>Active</strong> again and included in monthly fee vouchers.</div>
+                    }
+                </div>
+                <div class="modal-footer bg-light py-2 px-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => showInactiveModal = false">Cancel</button>
+                    <button type="button" class="btn @(targetStudent.Active ? "btn-danger" : "btn-success") btn-sm" disabled="@isSaving" @onclick="ConfirmToggleActiveAsync">
+                        @(targetStudent.Active ? "Deactivate" : "Reactivate")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Admission Fee Voucher Modal -->
+@if (showAdmissionModal && targetStudent != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.45);">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 12px;">
+                <div class="modal-header bg-info text-white py-2 px-3">
+                    <h6 class="modal-title fw-bold mb-0">
+                        <i class="fas fa-file-invoice me-2"></i> Admission Fee Voucher — @targetStudent.StudentName
+                    </h6>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => showAdmissionModal = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-secondary mb-1">Voucher Date</label>
+                            <input type="date" class="form-control form-control-sm" @bind="admissionVoucherDate" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-secondary mb-1">Due Date</label>
+                            <input type="date" class="form-control form-control-sm" @bind="admissionDueDate" />
+                        </div>
+                    </div>
+
+                    <table class="table table-sm table-bordered align-middle mb-0" style="font-size: 0.86rem;">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Description</th>
+                                <th class="text-end" style="width: 150px;">Amount (Rs.)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var line in admissionLines)
+                            {
+                                <tr class="@(line.FieldType == 1 ? "table-secondary fw-bold" : "")">
+                                    <td>@line.Description</td>
+                                    <td class="text-end">
+                                        @if (line.FieldType == 1)
+                                        {
+                                            <span>@line.Amount.ToString("N0")</span>
+                                        }
+                                        else
+                                        {
+                                            <input type="number" class="form-control form-control-sm text-end"
+                                                   value="@line.Amount"
+                                                   @onchange="(e) => OnAdmissionAmountChanged(line, e)" />
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="modal-footer bg-light py-2 px-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => showAdmissionModal = false">Close</button>
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@isSaving" @onclick="() => SaveAdmissionVoucherAsync(false)">
+                        <i class="fas fa-save me-1"></i> Save Only
+                    </button>
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@isSaving" @onclick="() => SaveAdmissionVoucherAsync(true)">
+                        <i class="fas fa-print me-1"></i> Save &amp; Print Voucher
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}

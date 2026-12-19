@@ -1,0 +1,252 @@
+@page "/alerts"
+@inject IAlertSchedulerService AlertService
+@inject ToastService ToastService
+
+<div class="container-fluid px-0">
+    <div class="glass-card p-3 mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-3 border-bottom gap-2">
+            <div>
+                <h5 class="fw-bold mb-0"><i class="fas fa-bell text-primary me-2"></i> Scheduled Email &amp; WhatsApp Alerts</h5>
+                <small class="text-secondary">Automatically deliver PDF reports over Email &amp; WhatsApp (with missed-schedule catch-up on laptop startup)</small>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenModal(null)">
+                <i class="fas fa-plus-circle me-1"></i> New Scheduled Alert
+            </button>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover table-sm align-middle mb-0 table-sms" style="font-size: 0.87rem;">
+                <thead class="table-light text-secondary">
+                    <tr>
+                        <th>Title</th>
+                        <th>Report</th>
+                        <th>Schedule</th>
+                        <th>Channels</th>
+                        <th>Last Run / Status</th>
+                        <th class="text-center" style="width: 190px;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (alerts.Count == 0)
+                    {
+                        <tr><td colspan="6" class="text-center text-muted py-4">No scheduled alerts configured yet.</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var a in alerts)
+                        {
+                            <tr>
+                                <td class="fw-bold">@a.Title</td>
+                                <td><span class="badge bg-light text-dark border">@a.ReportKey</span></td>
+                                <td>@a.ScheduleType at <strong>@a.ScheduleTime</strong> @(a.CatchUpOnStartup ? "(Catch-up)" : "")</td>
+                                <td>
+                                    @if (a.SendEmail) { <span class="badge bg-primary-subtle text-primary me-1"><i class="fas fa-envelope me-1"></i>Email</span> }
+                                    @if (a.SendWhatsApp) { <span class="badge bg-success-subtle text-success"><i class="fab fa-whatsapp me-1"></i>WhatsApp</span> }
+                                </td>
+                                <td class="small">
+                                    <div>@(a.LastRunAt?.ToString("dd-MMM hh:mm tt") ?? "Never")</div>
+                                    <div class="text-secondary">@a.LastStatus</div>
+                                </td>
+                                <td class="text-center">
+                                    <button type="button" class="btn btn-outline-success btn-sm py-0 px-2 me-1" disabled="@isRunning" @onclick="() => RunNowAsync(a)" title="Send Now">
+                                        <i class="fas fa-paper-plane"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 me-1" @onclick="() => OpenModal(a)"><i class="fas fa-pencil-alt"></i></button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" @onclick="() => DeleteAsync(a.AlertID)"><i class="fas fa-trash"></i></button>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="glass-card p-3">
+        <h6 class="fw-bold pb-2 mb-2 border-bottom">Recent Delivery Log</h6>
+        <div class="table-responsive" style="max-height: 32vh; overflow-y: auto;">
+            <table class="table table-sm mb-0" style="font-size: 0.84rem;">
+                <thead class="table-light text-secondary">
+                    <tr>
+                        <th>Time</th>
+                        <th>Channel</th>
+                        <th>Recipient</th>
+                        <th>Subject</th>
+                        <th>Status</th>
+                        <th>Details</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var log in logs)
+                    {
+                        <tr>
+                            <td>@log.ExecutedAt.ToString("dd-MMM hh:mm tt")</td>
+                            <td>@log.Channel</td>
+                            <td>@log.Recipient</td>
+                            <td>@log.Subject</td>
+                            <td>
+                                <span class="badge @(log.Status == "Sent" ? "bg-success-subtle text-success" : "bg-danger-subtle text-danger")">@log.Status</span>
+                            </td>
+                            <td class="text-secondary">@log.Details</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@if (showModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.45);">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 12px;">
+                <div class="modal-header bg-primary text-white py-2 px-3">
+                    <h6 class="modal-title fw-bold mb-0">@(editing.AlertID == 0 ? "New Scheduled Alert" : "Edit Scheduled Alert")</h6>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => showModal = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-secondary mb-1">Alert Title <span class="text-danger">*</span></label>
+                            <input class="form-control form-control-sm" @bind="editing.Title" placeholder="e.g. Daily Principal Fee Summary" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-secondary mb-1">Report</label>
+                            <select class="form-select form-select-sm" @bind="editing.ReportKey">
+                                <option value="DAILY_SUMMARY">Daily School Summary (Full Fee &amp; Sibling KPIs + Cash)</option>
+                                <option value="FEE_RECEIVING">Daily Fee Receiving Detail</option>
+                                <option value="VAN_CHARGES">Van Charges Received (Month-to-Date)</option>
+                                <option value="DEFAULTERS">Pending Fee Defaulters (Current Month)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-secondary mb-1">Frequency</label>
+                            <select class="form-select form-select-sm" @bind="editing.ScheduleType">
+                                <option value="Daily">Daily</option>
+                                <option value="Weekly">Weekly</option>
+                                <option value="Monthly">Monthly</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-secondary mb-1">Time (24h HH:mm)</label>
+                            <input class="form-control form-control-sm" @bind="editing.ScheduleTime" placeholder="17:00" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-secondary mb-1">Day (Weekly 0-6 / Monthly 1-28)</label>
+                            <input type="number" class="form-control form-control-sm" @bind="editing.ScheduleDay" />
+                        </div>
+                        <div class="col-12 mt-2">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="chkAlertEmail" @bind="editing.SendEmail" />
+                                <label class="form-check-label small fw-bold" for="chkAlertEmail">Send via Email</label>
+                            </div>
+                            <input class="form-control form-control-sm mt-1" @bind="editing.EmailRecipients" placeholder="principal@school.com, admin@school.com" />
+                        </div>
+                        <div class="col-12 mt-2">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="chkAlertWa" @bind="editing.SendWhatsApp" />
+                                <label class="form-check-label small fw-bold" for="chkAlertWa">Send via WhatsApp Gateway</label>
+                            </div>
+                            <input class="form-control form-control-sm mt-1" @bind="editing.WhatsAppNumbers" placeholder="923001234567, 923017654321" />
+                        </div>
+                        <div class="col-6 mt-2">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="chkCatchUp" @bind="editing.CatchUpOnStartup" />
+                                <label class="form-check-label small fw-semibold" for="chkCatchUp">Catch up on startup if missed</label>
+                            </div>
+                        </div>
+                        <div class="col-6 mt-2">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="chkActiveAlert" @bind="editing.IsActive" />
+                                <label class="form-check-label small fw-semibold" for="chkActiveAlert">Active</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2 px-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => showModal = false">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="SaveAsync">Save Alert</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<ScheduledAlertModel> alerts = new();
+    private List<AlertExecutionLogModel> logs = new();
+    private bool showModal;
+    private bool isRunning;
+    private ScheduledAlertModel editing = new();
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        alerts = await AlertService.GetAlertsAsync();
+        logs = await AlertService.GetRecentLogsAsync();
+    }
+
+    private void OpenModal(ScheduledAlertModel? a)
+    {
+        editing = a == null
+            ? new ScheduledAlertModel { ScheduleType = "Daily", ScheduleTime = "17:00", CatchUpOnStartup = true, IsActive = true }
+            : new ScheduledAlertModel
+            {
+                AlertID = a.AlertID,
+                Title = a.Title,
+                ReportKey = a.ReportKey,
+                SendEmail = a.SendEmail,
+                EmailRecipients = a.EmailRecipients,
+                SendWhatsApp = a.SendWhatsApp,
+                WhatsAppNumbers = a.WhatsAppNumbers,
+                ScheduleType = a.ScheduleType,
+                ScheduleTime = a.ScheduleTime,
+                ScheduleDay = a.ScheduleDay,
+                CatchUpOnStartup = a.CatchUpOnStartup,
+                IsActive = a.IsActive
+            };
+        showModal = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(editing.Title))
+        {
+            ToastService.ShowWarning("Validation", "Alert Title is required.");
+            return;
+        }
+        await AlertService.SaveAlertAsync(editing);
+        ToastService.ShowSuccess("Saved", "Scheduled alert saved.");
+        showModal = false;
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync(int id)
+    {
+        await AlertService.DeleteAlertAsync(id);
+        ToastService.ShowInfo("Deleted", "Scheduled alert removed.");
+        await LoadAsync();
+    }
+
+    private async Task RunNowAsync(ScheduledAlertModel a)
+    {
+        if (isRunning) return;
+        isRunning = true;
+        try
+        {
+            string status = await AlertService.ExecuteAlertNowAsync(a);
+            ToastService.ShowInfo("Executed", $"{a.Title}: {status}");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            ToastService.ShowError("Execution Error", ex.Message);
+        }
+        finally
+        {
+            isRunning = false;
+        }
+    }
+}

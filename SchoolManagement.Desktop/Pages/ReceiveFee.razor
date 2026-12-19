@@ -1,0 +1,200 @@
+@page "/receive-fee"
+@page "/receive-fee-sibling"
+
+<div class="container-fluid px-0">
+    <div class="glass-card p-3 mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-3 border-bottom gap-2">
+            <div>
+                <h5 class="fw-bold mb-0">
+                    <i class="fas @(IsSiblingMode ? "fa-users text-warning" : "fa-hand-holding-usd text-success") me-2"></i>
+                    @(IsSiblingMode ? "Receive Fee (Sibling Students)" : "Receive Fee (Full Fee Students)")
+                </h5>
+                <small class="text-secondary">Search unpaid vouchers, record full or partial payment, and send WhatsApp receipt</small>
+            </div>
+            <div class="d-flex gap-2">
+                <a href="/receive-fee" class="btn btn-sm @(!IsSiblingMode ? "btn-success" : "btn-outline-secondary")">Full Fee</a>
+                <a href="/receive-fee-sibling" class="btn btn-sm @(IsSiblingMode ? "btn-warning" : "btn-outline-secondary")">Sibling</a>
+                <a href="/receive-fee-advance" class="btn btn-sm btn-outline-primary">Advance</a>
+            </div>
+        </div>
+
+        <div class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small fw-bold text-secondary mb-1">Class</label>
+                <select class="form-select form-select-sm" @bind="selectedClassId" @bind:after="LoadVouchersAsync">
+                    <option value="0">&lt;All Classes&gt;</option>
+                    @foreach (var c in classes)
+                    {
+                        <option value="@c.EntryID">@c.ClassName</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-5">
+                <label class="form-label small fw-bold text-secondary mb-1">Search Student / Father / CNIC</label>
+                <input class="form-control form-control-sm" @bind="searchText" @bind:event="oninput" @onkeydown="OnKeyDown" placeholder="Type name, ID, or CNIC..." />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-secondary mb-1">Receiving Date</label>
+                <input type="date" class="form-control form-control-sm" @bind="receiveDate" />
+            </div>
+            <div class="col-md-2">
+                <button type="button" class="btn btn-primary btn-sm w-100" @onclick="LoadVouchersAsync">
+                    <i class="fas fa-search me-1"></i> Search
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="glass-card p-3">
+        @if (isLoading)
+        {
+            <div class="py-5 text-center text-secondary"><div class="spinner-border text-primary"></div></div>
+        }
+        else if (unpaidVouchers.Count == 0)
+        {
+            <div class="py-5 text-center text-muted">No unpaid vouchers found for the current filter.</div>
+        }
+        else
+        {
+            <div class="table-responsive" style="max-height: 60vh; overflow-y: auto;">
+                <table class="table table-hover table-sm align-middle mb-0 table-sms" style="font-size: 0.87rem;">
+                    <thead class="table-light text-secondary sticky-top">
+                        <tr>
+                            <th>Month</th>
+                            <th>Student</th>
+                            <th>Class / Sec</th>
+                            <th class="text-end">Payable</th>
+                            <th class="text-end">Prev. Rcvd</th>
+                            <th class="text-end">Balance Due</th>
+                            <th class="text-center" style="width: 150px;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var v in unpaidVouchers)
+                        {
+                            <tr>
+                                <td class="fw-semibold">@v.FeeVoucherDT.ToString("MMM-yyyy")</td>
+                                <td>
+                                    <div class="fw-bold">@v.StudentName <small class="text-secondary">(#@v.StudentID)</small></div>
+                                    @if (!string.IsNullOrWhiteSpace(v.FatherCNIC))
+                                    {
+                                        <small class="text-secondary">CNIC: @v.FatherCNIC</small>
+                                    }
+                                </td>
+                                <td>@v.ClassName @v.Section</td>
+                                <td class="text-end">@((v.TotalAmount - v.AdvanceAdjusted).ToString("N0"))</td>
+                                <td class="text-end text-success">@v.PreviouslyReceived.ToString("N0")</td>
+                                <td class="text-end fw-bold text-danger">Rs. @v.BalanceDue.ToString("N0")</td>
+                                <td class="text-center">
+                                    <button type="button" class="btn btn-success btn-sm py-0 px-2" @onclick="() => OpenReceiveModal(v)">
+                                        <i class="fas fa-check-circle me-1"></i> Receive
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+@if (showModal && selectedVoucher != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.45);">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 12px;">
+                <div class="modal-header bg-success text-white py-2 px-3">
+                    <h6 class="modal-title fw-bold mb-0"><i class="fas fa-hand-holding-usd me-2"></i> Receive Fee Payment (Head-wise Allocation)</h6>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => showModal = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+                        <div><strong>@selectedVoucher.StudentName</strong> — @selectedVoucher.ClassName (@selectedVoucher.FeeVoucherDT.ToString("MMM yyyy"))</div>
+                        <span class="badge bg-danger-subtle text-danger fs-6">Max Payable Due: Rs. @selectedVoucher.BalanceDue.ToString("N0")</span>
+                    </div>
+
+                    @if (selectedVoucher.DiscountAmount > 0 || selectedVoucher.AdvanceAdjusted > 0)
+                    {
+                        <div class="alert alert-info py-1 px-3 small mb-2 d-flex gap-3">
+                            @if (selectedVoucher.DiscountAmount > 0) { <span>Discount: <strong>-Rs. @selectedVoucher.DiscountAmount.ToString("N0")</strong></span> }
+                            @if (selectedVoucher.AdvanceAdjusted > 0) { <span>Advance Adjusted: <strong>-Rs. @selectedVoucher.AdvanceAdjusted.ToString("N0")</strong></span> }
+                        </div>
+                    }
+
+                    @if (monthWisePending.Count > 1)
+                    {
+                        <div class="alert alert-warning py-2 px-3 small mb-2">
+                            <div class="fw-bold mb-1"><i class="fas fa-history me-1"></i> Pending Months Breakdown (FIFO — Oldest Cleared First):</div>
+                            <div class="d-flex flex-wrap gap-2">
+                                @foreach (var mp in monthWisePending)
+                                {
+                                    <span class="badge bg-white text-dark border">@mp.MonthLabel: <strong>Rs. @mp.RemainingPending.ToString("N0")</strong></span>
+                                }
+                            </div>
+                        </div>
+                    }
+
+                    <div class="row g-2 align-items-end mb-3">
+                        <div class="col-md-5">
+                            <label class="form-label small fw-bold text-secondary mb-1">Total Amount Received (Auto-allocates below)</label>
+                            <input type="number" class="form-control form-control-sm fw-bold"
+                                   value="@amountToReceive"
+                                   @onchange="OnTotalAmountChanged" />
+                        </div>
+                        <div class="col-md-7 d-flex justify-content-end gap-2">
+                            <button type="button" class="btn btn-outline-success btn-sm" @onclick="FillAllPending">Pay All Pending</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ClearAllAllocations">Clear All</button>
+                        </div>
+                    </div>
+
+                    <table class="table table-sm table-bordered align-middle mb-2" style="font-size: 0.85rem;">
+                        <thead class="table-light text-secondary">
+                            <tr>
+                                <th>Fee Head</th>
+                                <th class="text-end" style="width: 90px;">Billed</th>
+                                <th class="text-end" style="width: 90px;">Prev. Rcvd</th>
+                                <th class="text-end" style="width: 90px;">Pending</th>
+                                <th class="text-end" style="width: 140px;">Receiving Now</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var line in receivableLines)
+                            {
+                                <tr>
+                                    <td class="fw-semibold">@line.Description</td>
+                                    <td class="text-end">@line.BilledAmount.ToString("N0")</td>
+                                    <td class="text-end text-success">@line.PreviouslyReceived.ToString("N0")</td>
+                                    <td class="text-end text-danger fw-semibold">@line.PendingAmount.ToString("N0")</td>
+                                    <td>
+                                        <input type="number" min="0" max="@line.PendingAmount"
+                                               class="form-control form-control-sm text-end fw-bold"
+                                               value="@line.ReceivingNow"
+                                               @onchange="(e) => OnLineReceivingChanged(line, e)" />
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            <tr class="table-secondary fw-bold">
+                                <td colspan="4" class="text-end">Total Receiving Now:</td>
+                                <td class="text-end text-success">Rs. @amountToReceive.ToString("N0")</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+
+                    <div class="form-check form-switch mt-2">
+                        <input class="form-check-input" type="checkbox" id="chkWaReceipt" @bind="openWhatsAppAfterSave" />
+                        <label class="form-check-label small fw-semibold" for="chkWaReceipt">Open WhatsApp confirmation message after saving</label>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2 px-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => showModal = false">Cancel</button>
+                    <button type="button" class="btn btn-success btn-sm" disabled="@(isSaving || amountToReceive <= 0)" @onclick="ConfirmReceiveAsync">
+                        <i class="fas fa-save me-1"></i> @(isSaving ? "Saving..." : $"Confirm Rs. {amountToReceive:N0}")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}

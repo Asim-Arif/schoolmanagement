@@ -1,0 +1,227 @@
+@page "/expenses"
+@inject IExpenseService ExpenseService
+@inject ISettingsService SettingsService
+@inject IPdfReportService PdfReportService
+@inject PdfViewerService PdfViewer
+@inject ToastService ToastService
+
+<div class="container-fluid px-0">
+    <div class="glass-card p-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-3 border-bottom gap-2">
+            <div>
+                <h5 class="fw-bold mb-0"><i class="fas fa-receipt text-primary me-2"></i> Daily Expenses &amp; Purchases</h5>
+                <small class="text-secondary">Total in selected range: <strong class="text-danger">Rs. @expenses.Sum(x => x.Amount).ToString("N0")</strong></small>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(expenses.Count == 0)" @onclick="PrintListAsync">
+                    <i class="fas fa-print me-1"></i> Print List
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenModal(null)">
+                    <i class="fas fa-plus-circle me-1"></i> Add Expense / Purchase
+                </button>
+            </div>
+        </div>
+
+        <div class="row g-2 mb-3 align-items-end">
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-secondary mb-1">From</label>
+                <input type="date" class="form-control form-control-sm" @bind="fromDate" @bind:after="LoadAsync" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-secondary mb-1">To</label>
+                <input type="date" class="form-control form-control-sm" @bind="toDate" @bind:after="LoadAsync" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-secondary mb-1">Type</label>
+                <select class="form-select form-select-sm" @bind="typeFilter" @bind:after="LoadAsync">
+                    <option value="-1">All</option>
+                    <option value="0">Purchase</option>
+                    <option value="1">Expense</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <button type="button" class="btn btn-outline-primary btn-sm" @onclick="LoadAsync"><i class="fas fa-sync-alt me-1"></i> Refresh</button>
+            </div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover table-sm align-middle mb-0 table-sms" style="font-size: 0.87rem;">
+                <thead class="table-light text-secondary">
+                    <tr>
+                        <th>Date</th>
+                        <th>Type</th>
+                        <th>Particulars</th>
+                        <th>Purchased From</th>
+                        <th>Purchaser</th>
+                        <th>Remarks</th>
+                        <th class="text-end">Amount (Rs.)</th>
+                        <th class="text-center text-nowrap" style="width: 145px;">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var e in expenses)
+                    {
+                        <tr>
+                            <td>@e.DT.ToString("dd-MMM-yyyy")</td>
+                            <td>
+                                <span class="badge @(e.Type == 1 ? "bg-danger-subtle text-danger" : "bg-info-subtle text-info-emphasis")">
+                                    @(e.Type == 1 ? "Expense" : "Purchase")
+                                </span>
+                            </td>
+                            <td class="fw-semibold">@e.Particulars</td>
+                            <td>@e.Purchased_From</td>
+                            <td>@e.Purchaser</td>
+                            <td class="text-secondary">@e.Remarks</td>
+                            <td class="text-end fw-bold">@e.Amount.ToString("N0")</td>
+                            <td class="text-center text-nowrap">
+                                <div class="d-inline-flex gap-1">
+                                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" @onclick="() => PrintSlipAsync(e)" title="Print Voucher Slip"><i class="fas fa-print"></i></button>
+                                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" @onclick="() => OpenModal(e)" title="Edit"><i class="fas fa-pencil-alt"></i></button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" @onclick="() => DeleteAsync(e.EntryID)" title="Delete"><i class="fas fa-trash"></i></button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@if (showModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.45);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 12px;">
+                <div class="modal-header bg-primary text-white py-2 px-3">
+                    <h6 class="modal-title fw-bold mb-0">@(editing.EntryID == 0 ? "New Expense / Purchase" : "Edit Entry")</h6>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => showModal = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="row g-2">
+                        <div class="col-6">
+                            <label class="form-label small fw-bold text-secondary mb-1">Date</label>
+                            <input type="date" class="form-control form-control-sm" @bind="editing.DT" />
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-bold text-secondary mb-1">Type</label>
+                            <select class="form-select form-select-sm" @bind="editing.Type">
+                                <option value="0">Purchase</option>
+                                <option value="1">Expense</option>
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-bold text-secondary mb-1">Particulars <span class="text-danger">*</span></label>
+                            <input class="form-control form-control-sm" @bind="editing.Particulars" />
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-bold text-secondary mb-1">Purchased From</label>
+                            <input class="form-control form-control-sm" @bind="editing.Purchased_From" />
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-bold text-secondary mb-1">Purchaser</label>
+                            <input class="form-control form-control-sm" @bind="editing.Purchaser" />
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-bold text-secondary mb-1">Amount (Rs.) <span class="text-danger">*</span></label>
+                            <input type="number" class="form-control form-control-sm fw-bold" @bind="editing.Amount" />
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-bold text-secondary mb-1">Remarks</label>
+                            <input class="form-control form-control-sm" @bind="editing.Remarks" />
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2 px-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => showModal = false">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@isSaving" @onclick="SaveAsync">Save</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private DateTime fromDate = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime toDate = DateTime.Today;
+    private int typeFilter = -1;
+    private List<ExpensePurchaseModel> expenses = new();
+    private bool showModal;
+    private bool isSaving;
+    private ExpensePurchaseModel editing = new();
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        byte? t = typeFilter >= 0 ? (byte)typeFilter : null;
+        expenses = await ExpenseService.GetExpensesAsync(fromDate, toDate, t);
+    }
+
+    private void OpenModal(ExpensePurchaseModel? item)
+    {
+        editing = item == null
+            ? new ExpensePurchaseModel { DT = DateTime.Today, Type = 1 }
+            : new ExpensePurchaseModel
+            {
+                EntryID = item.EntryID,
+                DT = item.DT,
+                Purchased_From = item.Purchased_From,
+                Particulars = item.Particulars,
+                Purchaser = item.Purchaser,
+                Amount = item.Amount,
+                Remarks = item.Remarks,
+                Type = item.Type
+            };
+        showModal = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (isSaving) return;
+        if (string.IsNullOrWhiteSpace(editing.Particulars) || editing.Amount <= 0)
+        {
+            ToastService.ShowWarning("Validation", "Particulars and Amount are required.");
+            return;
+        }
+        isSaving = true;
+        try
+        {
+            await ExpenseService.SaveExpenseAsync(editing);
+            ToastService.ShowSuccess("Saved", "Entry saved.");
+            showModal = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            ToastService.ShowError("Error", ex.Message);
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task DeleteAsync(int id)
+    {
+        await ExpenseService.DeleteExpenseAsync(id);
+        ToastService.ShowInfo("Deleted", "Entry deleted.");
+        await LoadAsync();
+    }
+
+    private async Task PrintListAsync()
+    {
+        if (expenses.Count == 0) return;
+        var settings = await SettingsService.GetSettingsAsync();
+        string typeLabel = typeFilter == 0 ? "Purchases Only" : typeFilter == 1 ? "Expenses Only" : "All";
+        var pdf = PdfReportService.GenerateExpenseListPdf(expenses, $"{fromDate:dd-MMM-yyyy} to {toDate:dd-MMM-yyyy}", typeLabel, settings);
+        PdfViewer.SaveAndOpenPdf(pdf, "DailyExpensesList");
+    }
+
+    private async Task PrintSlipAsync(ExpensePurchaseModel item)
+    {
+        var settings = await SettingsService.GetSettingsAsync();
+        var pdf = PdfReportService.GenerateExpenseSlipPdf(item, settings);
+        PdfViewer.SaveAndOpenPdf(pdf, $"ExpenseSlip_{item.EntryID}");
+    }
+}

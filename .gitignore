@@ -1,0 +1,15 @@
+# Build & Publish outputs
+bin/
+obj/
+publish/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Temp & Logs
+*.log
+*.tmp

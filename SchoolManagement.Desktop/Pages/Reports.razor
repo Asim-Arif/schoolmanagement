@@ -1,0 +1,162 @@
+@page "/reports"
+@inject IReportQueryService ReportQueryService
+@inject IDashboardService DashboardService
+@inject IExpenseService ExpenseService
+@inject ISettingsService SettingsService
+@inject IPdfReportService PdfReportService
+@inject PdfViewerService PdfViewer
+@inject ToastService ToastService
+
+<div class="container-fluid px-0">
+    <div class="glass-card p-3 mb-3">
+        <div class="pb-2 mb-3 border-bottom">
+            <h5 class="fw-bold mb-0"><i class="fas fa-chart-bar text-primary me-2"></i> School Reports</h5>
+            <small class="text-secondary">Generate crisp PDF reports with one click (zero Crystal Reports runtime required)</small>
+        </div>
+
+        <div class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small fw-bold text-secondary mb-1">From Date</label>
+                <input type="date" class="form-control form-control-sm" @bind="fromDate" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-bold text-secondary mb-1">To Date</label>
+                <input type="date" class="form-control form-control-sm" @bind="toDate" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-bold text-secondary mb-1">Month (For Defaulters)</label>
+                <select class="form-select form-select-sm" @bind="selectedMonth">
+                    @for (int m = 1; m <= 12; m++)
+                    {
+                        <option value="@m">@(new DateTime(2000, m, 1).ToString("MMMM"))</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-bold text-secondary mb-1">Year</label>
+                <select class="form-select form-select-sm" @bind="selectedYear">
+                    @for (int y = DateTime.Today.Year + 2; y >= 2016; y--)
+                    {
+                        <option value="@y">@y</option>
+                    }
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-md-6 col-lg-3">
+            <div class="kpi-card h-100 d-flex flex-column justify-content-between">
+                <div>
+                    <div class="text-primary mb-2"><i class="fas fa-receipt fa-2x"></i></div>
+                    <h6 class="fw-bold">Fee Receiving Detail</h6>
+                    <p class="small text-secondary">All fee payments received within the selected date range (Full Fee &amp; Sibling).</p>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm w-100" @onclick="PrintFeeReceivingAsync">
+                    <i class="fas fa-file-pdf me-1"></i> Generate PDF
+                </button>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3">
+            <div class="kpi-card h-100 d-flex flex-column justify-content-between">
+                <div>
+                    <div class="text-info mb-2"><i class="fas fa-shuttle-van fa-2x"></i></div>
+                    <h6 class="fw-bold">Van Charges Received</h6>
+                    <p class="small text-secondary">Van-wise breakdown of Van Charges collected within the selected date range.</p>
+                </div>
+                <button type="button" class="btn btn-info text-white btn-sm w-100" @onclick="PrintVanChargesAsync">
+                    <i class="fas fa-file-pdf me-1"></i> Generate PDF
+                </button>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3">
+            <div class="kpi-card h-100 d-flex flex-column justify-content-between">
+                <div>
+                    <div class="text-danger mb-2"><i class="fas fa-exclamation-circle fa-2x"></i></div>
+                    <h6 class="fw-bold">Pending Fee Defaulters</h6>
+                    <p class="small text-secondary">Students with unpaid balance for the selected Month &amp; Year.</p>
+                </div>
+                <button type="button" class="btn btn-danger btn-sm w-100" @onclick="PrintDefaultersAsync">
+                    <i class="fas fa-file-pdf me-1"></i> Generate PDF
+                </button>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3">
+            <div class="kpi-card h-100 d-flex flex-column justify-content-between">
+                <div>
+                    <div class="text-success mb-2"><i class="fas fa-chart-line fa-2x"></i></div>
+                    <h6 class="fw-bold">Daily School Summary</h6>
+                    <p class="small text-secondary">Full Fee vs. Sibling KPIs plus Today's Collection &amp; Expenses net cash.</p>
+                </div>
+                <button type="button" class="btn btn-success btn-sm w-100" @onclick="PrintDailySummaryAsync">
+                    <i class="fas fa-file-pdf me-1"></i> Generate PDF
+                </button>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3">
+            <div class="kpi-card h-100 d-flex flex-column justify-content-between border-danger">
+                <div>
+                    <div class="text-danger mb-2"><i class="fas fa-history fa-2x"></i></div>
+                    <h6 class="fw-bold">Month-wise Pending Arrears (FIFO)</h6>
+                    <p class="small text-secondary">Exact month-by-month pending fee breakdown per student after FIFO settlement of partial Pending payments.</p>
+                </div>
+                <button type="button" class="btn btn-outline-danger btn-sm w-100 fw-semibold" @onclick="PrintMonthWiseArrearsAsync">
+                    <i class="fas fa-file-pdf me-1"></i> Generate PDF
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private DateTime fromDate = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime toDate = DateTime.Today;
+    private int selectedMonth = DateTime.Today.Month;
+    private int selectedYear = DateTime.Today.Year;
+
+    private async Task PrintFeeReceivingAsync()
+    {
+        var settings = await SettingsService.GetSettingsAsync();
+        var rows = await ReportQueryService.GetFeeReceivingDetailAsync(fromDate, toDate);
+        var pdf = PdfReportService.GenerateReceivingReportPdf("Fee Receiving Detail", $"{fromDate:dd-MMM-yyyy} to {toDate:dd-MMM-yyyy}", rows, settings);
+        PdfViewer.SaveAndOpenPdf(pdf, "FeeReceivingDetail");
+    }
+
+    private async Task PrintVanChargesAsync()
+    {
+        var settings = await SettingsService.GetSettingsAsync();
+        var rows = await ReportQueryService.GetVanChargesReceivedAsync(fromDate, toDate);
+        var pdf = PdfReportService.GenerateReceivingReportPdf("Van Charges Received (Van-wise)", $"{fromDate:dd-MMM-yyyy} to {toDate:dd-MMM-yyyy}", rows, settings, showVanColumn: true);
+        PdfViewer.SaveAndOpenPdf(pdf, "VanChargesReceived");
+    }
+
+    private async Task PrintDefaultersAsync()
+    {
+        var settings = await SettingsService.GetSettingsAsync();
+        var rows = await ReportQueryService.GetDefaultersAsync(selectedYear, selectedMonth);
+        var monthLabel = new DateTime(selectedYear, selectedMonth, 1).ToString("MMMM yyyy");
+        var pdf = PdfReportService.GenerateStatusReportPdf($"Pending Fee Defaulters — {monthLabel}", $"Generated {DateTime.Now:dd-MMM-yyyy}", rows, settings);
+        PdfViewer.SaveAndOpenPdf(pdf, $"Defaulters_{selectedYear}_{selectedMonth}");
+    }
+
+    private async Task PrintDailySummaryAsync()
+    {
+        var settings = await SettingsService.GetSettingsAsync();
+        var kpi = await DashboardService.GetKpiSummaryAsync(DateTime.Today.Year, DateTime.Today.Month);
+        var expenses = await ExpenseService.GetExpensesAsync(DateTime.Today, DateTime.Today);
+        var pdf = PdfReportService.GenerateDailySummaryPdf(DateTime.Today, kpi, expenses, settings);
+        PdfViewer.SaveAndOpenPdf(pdf, "DailySchoolSummary");
+    }
+
+    private async Task PrintMonthWiseArrearsAsync()
+    {
+        var settings = await SettingsService.GetSettingsAsync();
+        var rows = await ReportQueryService.GetMonthWisePendingArrearsAsync();
+        var pdf = PdfReportService.GenerateMonthWiseArrearsPdf(rows, settings);
+        PdfViewer.SaveAndOpenPdf(pdf, "MonthWisePendingArrears_FIFO");
+    }
+}

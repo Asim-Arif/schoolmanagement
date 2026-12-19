@@ -1,0 +1,148 @@
+@page "/settings"
+
+<div class="container-fluid px-0">
+    <div class="glass-card p-3">
+        <div class="d-flex align-items-center justify-content-between pb-2 mb-3 border-bottom">
+            <h5 class="fw-bold mb-0"><i class="fas fa-cog text-primary me-2"></i> School Settings</h5>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@isBackingUp" @onclick="BackupNowAsync">
+                    <i class="fas fa-database me-1"></i> @(isBackingUp ? "Backing up..." : "Backup POS_AWM")
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" disabled="@isSaving" @onclick="SaveAsync">
+                    <i class="fas fa-save me-1"></i> @(isSaving ? "Saving..." : "Save Settings")
+                </button>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="py-5 text-center text-secondary">
+                <div class="spinner-border text-primary"></div>
+            </div>
+        }
+        else
+        {
+            <div class="row g-3">
+                <!-- School & Voucher Branding -->
+                <div class="col-lg-6">
+                    <div class="card border shadow-xs h-100" style="border-radius: 10px;">
+                        <div class="card-body">
+                            <h6 class="fw-bold text-primary mb-3"><i class="fas fa-school me-2"></i>School &amp; Fee Voucher Details</h6>
+                            <div class="mb-2">
+                                <label class="form-label small fw-bold text-secondary mb-1">School / Campus Name</label>
+                                <input class="form-control form-control-sm" @bind="settings.SchoolName" />
+                            </div>
+                            <div class="row g-2 mb-2">
+                                <div class="col-7">
+                                    <label class="form-label small fw-bold text-secondary mb-1">Address</label>
+                                    <input class="form-control form-control-sm" @bind="settings.SchoolAddress" />
+                                </div>
+                                <div class="col-5">
+                                    <label class="form-label small fw-bold text-secondary mb-1">Phone</label>
+                                    <input class="form-control form-control-sm" @bind="settings.SchoolPhone" />
+                                </div>
+                            </div>
+                            <div class="row g-2 mb-2">
+                                <div class="col-6">
+                                    <label class="form-label small fw-bold text-secondary mb-1">Bank 1 Title</label>
+                                    <input class="form-control form-control-sm" @bind="settings.Bank1Title" />
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label small fw-bold text-secondary mb-1">Bank 1 Account #</label>
+                                    <input class="form-control form-control-sm" @bind="settings.Bank1Account" />
+                                </div>
+                            </div>
+                            <div class="row g-2 mb-2">
+                                <div class="col-6">
+                                    <label class="form-label small fw-bold text-secondary mb-1">Bank 2 Title</label>
+                                    <input class="form-control form-control-sm" @bind="settings.Bank2Title" />
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label small fw-bold text-secondary mb-1">Bank 2 Account #</label>
+                                    <input class="form-control form-control-sm" @bind="settings.Bank2Account" />
+                                </div>
+                            </div>
+                            <div class="row g-2 mb-2">
+                                <div class="col-6">
+                                    <label class="form-label small fw-bold text-secondary mb-1">Default Late Fine (Rs.)</label>
+                                    <input type="number" class="form-control form-control-sm" @bind="settings.DefaultLateFine" />
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label small fw-bold text-secondary mb-1">Default Due Day of Month</label>
+                                    <input type="number" min="1" max="28" class="form-control form-control-sm" @bind="settings.DefaultDueDay" />
+                                </div>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small fw-bold text-secondary mb-1">Default Voucher Note</label>
+                                <textarea class="form-control form-control-sm" rows="2" @bind="settings.DefaultVoucherNote"></textarea>
+                            </div>
+                            <div class="form-check form-switch mt-2">
+                                <input class="form-check-input" type="checkbox" id="chkTray" @bind="settings.MinimizeToTray" />
+                                <label class="form-check-label small fw-semibold" for="chkTray">Minimize to System Tray on Close (keeps scheduled alerts active)</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- WhatsApp & Email Settings -->
+                <div class="col-lg-6">
+                    <div class="card border shadow-xs h-100" style="border-radius: 10px;">
+                        <div class="card-body">
+                            <h6 class="fw-bold text-success mb-3"><i class="fab fa-whatsapp me-2"></i>WhatsApp Gateway &amp; Email (SMTP)</h6>
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" id="chkWa" @bind="settings.WhatsAppEnabled" />
+                                <label class="form-check-label small fw-semibold" for="chkWa">Enable Automated WhatsApp Gateway</label>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold text-secondary mb-1">WhatsApp Service Base URL</label>
+                                <input class="form-control form-control-sm" @bind="settings.WhatsAppApiUrl" placeholder="http://localhost:3000" />
+                                <small class="text-muted">If not running the Node gateway, single parent messages can still open directly in WhatsApp Desktop/Web.</small>
+                            </div>
+
+                            <hr class="my-3" />
+
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" id="chkEmail" @bind="settings.EmailEnabled" />
+                                <label class="form-check-label small fw-semibold" for="chkEmail">Enable Scheduled Email (SMTP)</label>
+                            </div>
+                            <div class="row g-2 mb-2">
+                                <div class="col-8">
+                                    <label class="form-label small fw-bold text-secondary mb-1">SMTP Host</label>
+                                    <input class="form-control form-control-sm" @bind="settings.SmtpHost" placeholder="smtp.gmail.com" />
+                                </div>
+                                <div class="col-4">
+                                    <label class="form-label small fw-bold text-secondary mb-1">Port</label>
+                                    <input type="number" class="form-control form-control-sm" @bind="settings.SmtpPort" />
+                                </div>
+                            </div>
+                            <div class="row g-2 mb-2">
+                                <div class="col-6">
+                                    <label class="form-label small fw-bold text-secondary mb-1">SMTP Username</label>
+                                    <input class="form-control form-control-sm" @bind="settings.SmtpUsername" />
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label small fw-bold text-secondary mb-1">SMTP Password / App Password</label>
+                                    <input type="password" class="form-control form-control-sm" @bind="settings.SmtpPassword" />
+                                </div>
+                            </div>
+                            <div class="row g-2 mb-2">
+                                <div class="col-6">
+                                    <label class="form-label small fw-bold text-secondary mb-1">From Email</label>
+                                    <input class="form-control form-control-sm" @bind="settings.SmtpFromEmail" />
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label small fw-bold text-secondary mb-1">From Name</label>
+                                    <input class="form-control form-control-sm" @bind="settings.SmtpFromName" />
+                                </div>
+                            </div>
+                            <div class="form-check form-switch mt-2">
+                                <input class="form-check-input" type="checkbox" id="chkSsl" @bind="settings.SmtpUseSsl" />
+                                <label class="form-check-label small fw-semibold" for="chkSsl">Use SSL / StartTLS</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+</div>

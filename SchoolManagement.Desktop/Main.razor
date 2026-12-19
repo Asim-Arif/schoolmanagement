@@ -1,0 +1,16 @@
+<Router AppAssembly="@typeof(Main).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)" />
+        <FocusOnNavigate RouteData="@routeData" Selector="h1, h5" />
+    </Found>
+    <NotFound>
+        <LayoutView Layout="@typeof(MainLayout)">
+            <div class="glass-card p-5 text-center">
+                <i class="fas fa-compass fa-3x text-secondary mb-3"></i>
+                <h5 class="fw-bold">Page Not Found</h5>
+                <p class="text-secondary mb-3">The requested screen could not be found.</p>
+                <a href="/" class="btn btn-primary btn-sm">Back to Dashboard</a>
+            </div>
+        </LayoutView>
+    </NotFound>
+</Router>

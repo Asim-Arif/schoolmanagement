@@ -1,0 +1,108 @@
+@inject IAuthService AuthService
+@inject ToastService ToastService
+
+<div class="d-flex align-items-center justify-content-center vh-100" style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);">
+    <div class="card border-0 shadow-lg p-4" style="width: 390px; border-radius: 16px; background: rgba(255,255,255,0.96);">
+        <div class="text-center mb-4">
+            <div class="rounded-circle bg-primary text-white d-inline-flex align-items-center justify-content-center mb-2" style="width: 58px; height: 58px; font-size: 1.5rem;">
+                <i class="fas fa-graduation-cap"></i>
+            </div>
+            <h5 class="fw-bold mb-0 text-dark">School Management System</h5>
+            <small class="text-secondary">Allied Schools, Pirmahal Campus</small>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label fw-bold text-secondary small mb-1">Username</label>
+            @if (userNames.Count > 0)
+            {
+                <select class="form-select form-select-sm" @bind="userName">
+                    @foreach (var u in userNames)
+                    {
+                        <option value="@u">@u</option>
+                    }
+                </select>
+            }
+            else
+            {
+                <input type="text" class="form-control form-control-sm" @bind="userName" placeholder="Enter username" />
+            }
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label fw-bold text-secondary small mb-1">Password</label>
+            <input type="password" class="form-control form-control-sm" @bind="password" @onkeydown="OnKeyDown" placeholder="Enter password" />
+        </div>
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger py-2 px-3 small mb-3">@errorMessage</div>
+        }
+
+        <button type="button" class="btn btn-primary w-100 fw-semibold" disabled="@isSigningIn" @onclick="HandleLogin">
+            @if (isSigningIn)
+            {
+                <span class="spinner-border spinner-border-sm me-1"></span>
+                <span>Signing in...</span>
+            }
+            else
+            {
+                <i class="fas fa-sign-in-alt me-1"></i>
+                <span>Sign In</span>
+            }
+        </button>
+    </div>
+</div>
+
+@code {
+    private List<string> userNames = new();
+    private string userName = string.Empty;
+    private string password = string.Empty;
+    private string errorMessage = string.Empty;
+    private bool isSigningIn;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            userNames = await AuthService.GetUserNamesAsync();
+            if (userNames.Count > 0)
+            {
+                userName = userNames.FirstOrDefault(u => u.Equals("Administrator", StringComparison.OrdinalIgnoreCase))
+                    ?? userNames[0];
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Database connection error: {ex.Message}";
+        }
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await HandleLogin();
+    }
+
+    private async Task HandleLogin()
+    {
+        if (isSigningIn) return;
+        errorMessage = string.Empty;
+        isSigningIn = true;
+        try
+        {
+            var (ok, msg) = await AuthService.LoginAsync(userName, password);
+            if (!ok)
+                errorMessage = msg;
+            else
+                ToastService.ShowSuccess("Welcome", $"Signed in as {userName}.");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isSigningIn = false;
+        }
+    }
+}

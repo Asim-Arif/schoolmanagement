@@ -1,0 +1,65 @@
+<aside class="app-sidebar">
+    <div class="sidebar-brand">
+        <div class="d-flex align-items-center gap-2">
+            <div class="rounded-3 bg-primary text-white d-flex align-items-center justify-content-center" style="width: 36px; height: 36px;">
+                <i class="fas fa-graduation-cap"></i>
+            </div>
+            <div style="min-width: 0;">
+                <div class="fw-bold text-white text-truncate" style="font-size: 0.95rem;">School ERP</div>
+                <div class="text-secondary text-truncate" style="font-size: 0.72rem;">@SchoolName</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="sidebar-section">Overview</div>
+    <NavLink class="sidebar-link" href="/" Match="NavLinkMatch.All">
+        <i class="fas fa-chart-pie"></i><span>Dashboard</span>
+    </NavLink>
+
+    <div class="sidebar-section">Academics & Students</div>
+    <NavLink class="sidebar-link" href="/students">
+        <i class="fas fa-user-graduate"></i><span>Student List</span>
+    </NavLink>
+    <NavLink class="sidebar-link" href="/classes">
+        <i class="fas fa-chalkboard"></i><span>Classes</span>
+    </NavLink>
+
+    <div class="sidebar-section">Fee Billing & Templates</div>
+    <NavLink class="sidebar-link" href="/fee-templates">
+        <i class="fas fa-sliders-h"></i><span>Monthly Fee Templates</span>
+    </NavLink>
+    <NavLink class="sidebar-link" href="/fee-vouchers">
+        <i class="fas fa-file-invoice-dollar"></i><span>Fee Vouchers</span>
+    </NavLink>
+
+    <div class="sidebar-section">Fee Receiving</div>
+    <NavLink class="sidebar-link" href="/receive-fee">
+        <i class="fas fa-hand-holding-usd"></i><span>Receive Fee</span>
+    </NavLink>
+    <NavLink class="sidebar-link" href="/receive-fee-sibling">
+        <i class="fas fa-users"></i><span>Receive Fee (Sibling)</span>
+    </NavLink>
+    <NavLink class="sidebar-link" href="/receive-fee-advance">
+        <i class="fas fa-wallet"></i><span>Receive Fee (Advance)</span>
+    </NavLink>
+
+    <div class="sidebar-section">Cash & Reporting</div>
+    <NavLink class="sidebar-link" href="/expenses">
+        <i class="fas fa-receipt"></i><span>Daily Expenses</span>
+    </NavLink>
+    <NavLink class="sidebar-link" href="/reports">
+        <i class="fas fa-chart-bar"></i><span>Reports</span>
+    </NavLink>
+    <NavLink class="sidebar-link" href="/alerts">
+        <i class="fas fa-bell"></i><span>Scheduled Alerts</span>
+    </NavLink>
+
+    <div class="sidebar-section">System</div>
+    <NavLink class="sidebar-link" href="/settings">
+        <i class="fas fa-cog"></i><span>School Settings</span>
+    </NavLink>
+</aside>
+
+@code {
+    [Parameter] public string SchoolName { get; set; } = "Allied Schools";
+}

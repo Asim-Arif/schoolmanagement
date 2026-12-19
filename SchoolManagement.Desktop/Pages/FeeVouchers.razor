@@ -1,0 +1,220 @@
+@page "/fee-vouchers"
+
+<div class="container-fluid px-0">
+    <div class="glass-card p-3 mb-3">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-2 mb-3 border-bottom">
+            <div>
+                <h5 class="fw-bold mb-0"><i class="fas fa-file-invoice-dollar text-primary me-2"></i> Monthly Fee Vouchers</h5>
+                <small class="text-secondary">Generate, review/edit per student, and print 4-copy Regular &amp; Sibling Fee Vouchers</small>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-primary btn-sm" disabled="@(!batchExists || vouchers.Count == 0)" @onclick="PrintRegularVouchersAsync">
+                    <i class="fas fa-print me-1"></i> Print Regular Vouchers (4-Copy)
+                </button>
+                <button type="button" class="btn btn-outline-primary btn-sm" @onclick="PrintSiblingVouchersAsync">
+                    <i class="fas fa-users me-1"></i> Print Sibling Vouchers
+                </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(!batchExists || vouchers.Count == 0)" @onclick="PrintClassStatusAsync">
+                    <i class="fas fa-list-alt me-1"></i> Print Class Status
+                </button>
+            </div>
+        </div>
+
+        @if (!isMonthFinalized)
+        {
+            <div class="alert alert-warning py-2 px-3 small d-flex justify-content-between align-items-center mb-3">
+                <span><i class="fas fa-exclamation-triangle me-1"></i> Monthly General Template for <strong>@MonthLabel</strong> is not finalized yet. Finalize it first before generating vouchers.</span>
+                <a href="/fee-templates" class="btn btn-warning btn-sm fw-semibold">Finalize Monthly Template</a>
+            </div>
+        }
+
+        <div class="row g-2 align-items-end">
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-secondary mb-1">Month</label>
+                <select class="form-select form-select-sm" @bind="selectedMonth" @bind:after="LoadBatchAsync">
+                    @for (int m = 1; m <= 12; m++)
+                    {
+                        <option value="@m">@(new DateTime(2000, m, 1).ToString("MMMM"))</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-1">
+                <label class="form-label small fw-bold text-secondary mb-1">Year</label>
+                <select class="form-select form-select-sm" @bind="selectedYear" @bind:after="LoadBatchAsync">
+                    @for (int y = DateTime.Today.Year + 2; y >= 2016; y--)
+                    {
+                        <option value="@y">@y</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-secondary mb-1">Class</label>
+                <select class="form-select form-select-sm" @bind="selectedClassId" @bind:after="OnClassChangedAsync">
+                    @foreach (var c in classes)
+                    {
+                        <option value="@c.EntryID">@c.ClassName</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-secondary mb-1">Section</label>
+                <select class="form-select form-select-sm" @bind="selectedSection" @bind:after="LoadBatchAsync">
+                    @foreach (var sec in sections)
+                    {
+                        <option value="@sec">@(string.IsNullOrEmpty(sec) ? "(Default)" : sec)</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-secondary mb-1">Due Date</label>
+                <input type="date" class="form-control form-control-sm" @bind="dueDate" />
+            </div>
+            <div class="col-md-1">
+                <label class="form-label small fw-bold text-secondary mb-1">Months</label>
+                <input type="number" min="1" max="12" class="form-control form-control-sm" @bind="noOfMonths" disabled="@batchExists" />
+            </div>
+            <div class="col-md-2 d-flex justify-content-end gap-1">
+                @if (!batchExists)
+                {
+                    <button type="button" class="btn btn-success btn-sm w-100" disabled="@(isWorking || !isMonthFinalized)" @onclick="GenerateBatchAsync">
+                        <i class="fas fa-bolt me-1"></i> @(isWorking ? "Generating..." : "Generate")
+                    </button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-outline-primary btn-sm w-100" disabled="@isWorking" @onclick="SaveBatchHeaderAsync">
+                        <i class="fas fa-save me-1"></i> Save Header
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div class="mt-2">
+            <input class="form-control form-control-sm" @bind="batchNote" placeholder="Voucher footer note (printed on all 4 copies)..." />
+        </div>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="glass-card p-5 text-center text-secondary"><div class="spinner-border text-primary"></div></div>
+    }
+    else if (!batchExists)
+    {
+        <div class="glass-card p-5 text-center text-secondary">
+            <i class="fas fa-file-invoice fa-3x mb-2 text-primary opacity-50"></i>
+            <div class="fw-semibold">No vouchers generated yet for this Class, Section, and @MonthLabel.</div>
+            <small>Finalize the Monthly Template, customize any per-class charges if needed, and click <strong>Generate</strong>.</small>
+        </div>
+    }
+    else
+    {
+        <div class="row g-3">
+            <!-- Student Selector List -->
+            <div class="col-lg-4">
+                <div class="glass-card p-3">
+                    <div class="mb-2">
+                        <input class="form-control form-control-sm" placeholder="Search student in this class..." @bind="studentSearch" @bind:event="oninput" />
+                    </div>
+                    <div class="list-group list-group-flush" style="max-height: 58vh; overflow-y: auto;">
+                        @foreach (var v in FilteredVouchers)
+                        {
+                            bool selected = selectedVoucher?.StudentID == v.StudentID;
+                            <button type="button" class="list-group-item list-group-item-action py-2 px-2 @(selected ? "active" : "")"
+                                    @onclick="() => selectedVoucher = v">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span class="fw-semibold text-truncate">@v.StudentName</span>
+                                    <span class="badge @(selected ? "bg-light text-primary" : "bg-primary-subtle text-primary")">Rs. @v.Payable.ToString("N0")</span>
+                                </div>
+                                <div class="small @(selected ? "text-white-50" : "text-secondary") d-flex justify-content-between">
+                                    <span>@(v.Sibling ? "Sibling" : "Full Fee")</span>
+                                    <span>@(v.BalanceDue == 0 ? "Paid" : $"Due: {v.BalanceDue:N0}")</span>
+                                </div>
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- Selected Student Voucher Editor -->
+            <div class="col-lg-8">
+                @if (selectedVoucher != null)
+                {
+                    <div class="glass-card p-3">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-3 border-bottom gap-2">
+                            <div>
+                                <h6 class="fw-bold mb-0">
+                                    @selectedVoucher.StudentName
+                                    @if (selectedVoucher.IsLocked)
+                                    {
+                                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-2" style="font-size: 0.72rem;">
+                                            <i class="fas fa-lock me-1"></i> @(selectedVoucher.IsSuperseded ? "Superseded by Newer Month" : "Payment Recorded — Locked")
+                                        </span>
+                                    }
+                                </h6>
+                                <small class="text-secondary">
+                                    ID #@selectedVoucher.StudentID | @selectedVoucher.ClassName (@selectedVoucher.Section) | Phone: @selectedVoucher.CellPhoneNo
+                                </small>
+                            </div>
+                            <div class="d-flex gap-2">
+                                <button type="button" class="btn btn-outline-success btn-sm" @onclick="() => SendSingleWhatsApp(selectedVoucher)" title="Open WhatsApp message for parent">
+                                    <i class="fab fa-whatsapp me-1"></i> WhatsApp Parent
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => PrintSingleVoucherAsync(selectedVoucher)">
+                                    <i class="fas fa-print me-1"></i> Print This Student
+                                </button>
+                                <button type="button" class="btn btn-primary btn-sm" disabled="@(isWorking || selectedVoucher.IsLocked)" @onclick="SaveSelectedStudentAsync">
+                                    <i class="fas fa-save me-1"></i> Save Changes
+                                </button>
+                            </div>
+                        </div>
+
+                        <table class="table table-sm table-bordered align-middle mb-2" style="font-size: 0.87rem;">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Description</th>
+                                    <th class="text-end" style="width: 150px;">Amount (Rs.)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var line in selectedVoucher.Lines)
+                                {
+                                    <tr class="@(line.FieldType == 1 ? "table-secondary fw-bold" : "")">
+                                        <td>
+                                            @if (line.FieldType == 1 || selectedVoucher.IsLocked)
+                                            {
+                                                <span>@line.Description</span>
+                                            }
+                                            else
+                                            {
+                                                <input class="form-control form-control-sm" @bind="line.Description" />
+                                            }
+                                        </td>
+                                        <td class="text-end">
+                                            @if (line.FieldType == 1 || selectedVoucher.IsLocked)
+                                            {
+                                                <span>@line.Amount.ToString("N0")</span>
+                                            }
+                                            else
+                                            {
+                                                <input type="number" class="form-control form-control-sm text-end"
+                                                       value="@line.Amount"
+                                                       @onchange="(e) => OnLineAmountChanged(line, e)" />
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+
+                        <div class="d-flex justify-content-end gap-4 small fw-semibold bg-light p-2 rounded">
+                            <span>Advance Adj: Rs. @selectedVoucher.AdvanceAdjusted.ToString("N0")</span>
+                            <span class="text-primary">Payable: Rs. @selectedVoucher.Payable.ToString("N0")</span>
+                            <span class="text-success">Received: Rs. @selectedVoucher.AmountReceived.ToString("N0")</span>
+                            <span class="text-danger">Balance: Rs. @selectedVoucher.BalanceDue.ToString("N0")</span>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
