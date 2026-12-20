@@ -44,6 +44,7 @@ public partial class FeeVouchers : ComponentBase
     private string studentSearch = string.Empty;
 
     private bool isLoading = true;
+    private int _loadVersion;
     private bool isWorking;
     private bool batchExists;
     private int mainEntryId;
@@ -110,41 +111,69 @@ public partial class FeeVouchers : ComponentBase
 
     private async Task LoadMonthContextAsync(bool autoSelectStep)
     {
+        int version = ++_loadVersion;
+        int yr = selectedYear;
+        int mo = selectedMonth;
+
         isLoading = true;
         hasVerifiedBeforeGenerate = false;
         classTemplateDirty = false;
+        // Clear any previous month's loaded batch so stale vouchers never leak across month/year changes
+        batchExists = false;
+        mainEntryId = 0;
+        vouchers = new();
+        selectedVoucher = null;
         try
         {
-            monthlyItems = await TemplateService.GetOrInitializeMonthlyTemplateAsync(selectedYear, selectedMonth);
+            var loadedMonthly = await TemplateService.GetOrInitializeMonthlyTemplateAsync(yr, mo);
+            if (version != _loadVersion) return;
+
+            var loadedSummaries = await VoucherService.GetMonthClassGenerationSummaryAsync(yr, mo);
+            if (version != _loadVersion) return;
+
+            monthlyItems = loadedMonthly;
             isMonthFinalized = monthlyItems.Any(m => m.IsFinalized);
-            classGenSummaries = await VoucherService.GetMonthClassGenerationSummaryAsync(selectedYear, selectedMonth);
+            classGenSummaries = loadedSummaries;
 
             // Pick a sensible default class/section if none chosen or if switching months
             if (autoSelectStep)
             {
-                if (!isMonthFinalized)
+                if (!isMonthFinalized && GeneratedClassCount == 0)
                 {
+                    // Brand-new month with 0 generated vouchers -> force Step 1
                     currentStep = 1;
+                }
+                else if (GeneratedClassCount > 0 && !isMonthFinalized)
+                {
+                    // Legacy/existing vouchers already exist for this month -> open Step 3 directly
+                    var firstGenerated = classGenSummaries.First(c => c.IsGenerated);
+                    await SetSelectedClassAndSectionAsync(firstGenerated.ClassID, firstGenerated.Section, loadBatch: true, expectedVersion: version);
+                    if (version != _loadVersion) return;
+                    currentStep = 3;
                 }
                 else
                 {
                     var firstPending = classGenSummaries.FirstOrDefault(c => !c.IsGenerated);
                     var firstGenerated = classGenSummaries.FirstOrDefault(c => c.IsGenerated);
 
-                    if (firstPending != null)
+                    if (firstGenerated != null && firstPending == null)
                     {
-                        await SetSelectedClassAndSectionAsync(firstPending.ClassID, firstPending.Section, loadBatch: true);
-                        currentStep = 2;
-                    }
-                    else if (firstGenerated != null)
-                    {
-                        await SetSelectedClassAndSectionAsync(firstGenerated.ClassID, firstGenerated.Section, loadBatch: true);
+                        await SetSelectedClassAndSectionAsync(firstGenerated.ClassID, firstGenerated.Section, loadBatch: true, expectedVersion: version);
+                        if (version != _loadVersion) return;
                         currentStep = 3;
+                    }
+                    else if (firstPending != null)
+                    {
+                        await SetSelectedClassAndSectionAsync(firstPending.ClassID, firstPending.Section, loadBatch: true, expectedVersion: version);
+                        if (version != _loadVersion) return;
+                        currentStep = 2;
                     }
                     else
                     {
                         await LoadSectionsForSelectedClassAsync();
-                        await LoadBatchAndClassTemplateAsync();
+                        if (version != _loadVersion) return;
+                        await LoadBatchAndClassTemplateAsync(expectedVersion: version);
+                        if (version != _loadVersion) return;
                         currentStep = batchExists ? 3 : 2;
                     }
                 }
@@ -152,16 +181,19 @@ public partial class FeeVouchers : ComponentBase
             else
             {
                 await LoadSectionsForSelectedClassAsync();
-                await LoadBatchAndClassTemplateAsync();
+                if (version != _loadVersion) return;
+                await LoadBatchAndClassTemplateAsync(expectedVersion: version);
             }
         }
         catch (Exception ex)
         {
-            ToastService.ShowError("Load Error", ex.Message);
+            if (version == _loadVersion)
+                ToastService.ShowError("Load Error", ex.Message);
         }
         finally
         {
-            isLoading = false;
+            if (version == _loadVersion)
+                isLoading = false;
         }
     }
 
@@ -173,40 +205,57 @@ public partial class FeeVouchers : ComponentBase
             selectedSection = sections[0];
     }
 
-    private async Task SetSelectedClassAndSectionAsync(int classId, string section, bool loadBatch)
+    private async Task SetSelectedClassAndSectionAsync(int classId, string section, bool loadBatch, int? expectedVersion = null)
     {
         selectedClassId = classId;
-        sections = await StudentService.GetSectionsAsync(selectedClassId);
+        var loadedSections = await StudentService.GetSectionsAsync(selectedClassId);
+        if (expectedVersion.HasValue && expectedVersion.Value != _loadVersion) return;
+        sections = loadedSections;
         if (sections.Count == 0) sections.Add(string.Empty);
         selectedSection = sections.Contains(section) ? section : sections[0];
         if (loadBatch)
-            await LoadBatchAndClassTemplateAsync();
+            await LoadBatchAndClassTemplateAsync(expectedVersion);
     }
 
     private async Task OnClassChangedAsync()
     {
+        int version = ++_loadVersion;
         hasVerifiedBeforeGenerate = false;
         classTemplateDirty = false;
         await LoadSectionsForSelectedClassAsync();
-        await LoadBatchAndClassTemplateAsync();
-        if (isMonthFinalized)
+        if (version != _loadVersion) return;
+        await LoadBatchAndClassTemplateAsync(expectedVersion: version);
+        if (version != _loadVersion) return;
+        if (isMonthFinalized || GeneratedClassCount > 0)
             currentStep = batchExists ? 3 : 2;
     }
 
     private async Task OnSectionChangedAsync()
     {
+        int version = ++_loadVersion;
         hasVerifiedBeforeGenerate = false;
         classTemplateDirty = false;
-        await LoadBatchAndClassTemplateAsync();
-        if (isMonthFinalized)
+        await LoadBatchAndClassTemplateAsync(expectedVersion: version);
+        if (version != _loadVersion) return;
+        if (isMonthFinalized || GeneratedClassCount > 0)
             currentStep = batchExists ? 3 : 2;
     }
 
-    private async Task LoadBatchAndClassTemplateAsync()
+    private async Task LoadBatchAndClassTemplateAsync(int? expectedVersion = null)
     {
         if (selectedClassId <= 0) return;
 
-        var res = await VoucherService.LoadClassVouchersAsync(selectedYear, selectedMonth, selectedClassId, selectedSection);
+        int yr = selectedYear;
+        int mo = selectedMonth;
+        int clsId = selectedClassId;
+        string sec = selectedSection;
+
+        var res = await VoucherService.LoadClassVouchersAsync(yr, mo, clsId, sec);
+        if (expectedVersion.HasValue && expectedVersion.Value != _loadVersion) return;
+
+        var effTemplate = await TemplateService.GetEffectiveClassTemplateAsync(yr, mo, clsId);
+        if (expectedVersion.HasValue && expectedVersion.Value != _loadVersion) return;
+
         batchExists = res.Exists;
         mainEntryId = res.MainEntryId;
         dueDate = res.DueDT;
@@ -215,7 +264,7 @@ public partial class FeeVouchers : ComponentBase
         vouchers = res.Vouchers;
         selectedVoucher = vouchers.FirstOrDefault();
 
-        classTemplateItems = await TemplateService.GetEffectiveClassTemplateAsync(selectedYear, selectedMonth, selectedClassId);
+        classTemplateItems = effTemplate;
         classTemplateDirty = false;
         hasVerifiedBeforeGenerate = false;
     }
@@ -232,7 +281,26 @@ public partial class FeeVouchers : ComponentBase
             return;
         }
 
-        if (!isMonthFinalized)
+        if (step == 3)
+        {
+            if (!batchExists)
+            {
+                var firstGen = classGenSummaries.FirstOrDefault(c => c.IsGenerated);
+                if (firstGen != null)
+                {
+                    await SetSelectedClassAndSectionAsync(firstGen.ClassID, firstGen.Section, loadBatch: true);
+                    currentStep = 3;
+                    return;
+                }
+                ToastService.ShowInfo("No Vouchers Yet", $"Generate at least one class in Step 2 for {MonthLabel} first.");
+                currentStep = isMonthFinalized ? 2 : 1;
+                return;
+            }
+            currentStep = 3;
+            return;
+        }
+
+        if (!isMonthFinalized && GeneratedClassCount == 0)
         {
             ToastService.ShowWarning("Step 1 Required", $"Please finalize the Monthly Template for {MonthLabel} before continuing.");
             currentStep = 1;
@@ -255,24 +323,6 @@ public partial class FeeVouchers : ComponentBase
             }
             currentStep = 2;
             return;
-        }
-
-        if (step == 3)
-        {
-            if (!batchExists)
-            {
-                var firstGen = classGenSummaries.FirstOrDefault(c => c.IsGenerated);
-                if (firstGen != null)
-                {
-                    await SetSelectedClassAndSectionAsync(firstGen.ClassID, firstGen.Section, loadBatch: true);
-                    currentStep = 3;
-                    return;
-                }
-                ToastService.ShowInfo("No Vouchers Yet", $"Generate at least one class in Step 2 for {MonthLabel} first.");
-                currentStep = 2;
-                return;
-            }
-            currentStep = 3;
         }
     }
 

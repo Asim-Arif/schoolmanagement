@@ -103,6 +103,24 @@ public class FeeVoucherService : IFeeVoucherService
         }
 
         var rows = (await db.QueryAsync(@"
+            WITH BatchStudents AS (
+                SELECT DISTINCT StudentID
+                FROM dbo.FeeVouchers_Detail
+                WHERE FV_M_RefID = @MainID
+            ),
+            SupersededStudents AS (
+                SELECT DISTINCT d2.StudentID
+                FROM dbo.FeeVouchers_Main m2
+                INNER JOIN dbo.FeeVouchers_Detail d2 ON d2.FV_M_RefID = m2.EntryID AND d2.FV_T_RefID = 13
+                INNER JOIN BatchStudents bs ON bs.StudentID = d2.StudentID
+                WHERE m2.FeeVoucherDT > @CurrentDT
+            ),
+            BatchReceiving AS (
+                SELECT StudentID, SUM(ISNULL(AmountReceived_Total, 0)) AS AmtRcvd
+                FROM dbo.FeeVouchers_Receiving
+                WHERE FV_M_RefID = @MainID
+                GROUP BY StudentID
+            )
             SELECT d.EntryID, d.FV_M_RefID, d.StudentID, d.FV_T_RefID,
                    ISNULL(NULLIF(LTRIM(RTRIM(d.Description)), ''), t.Description) AS Description,
                    ISNULL(t.FieldType, 0) AS FieldType,
@@ -113,21 +131,14 @@ public class FeeVoucherService : IFeeVoucherService
                    ISNULL(adj.AdvanceAdjusted, 0) AS AdvanceAdjusted,
                    ISNULL(adj.AdvanceBalance, 0) AS AdvanceBalance,
                    ISNULL(rcv.AmtRcvd, 0) AS AmountReceived,
-                   CASE WHEN EXISTS (
-                       SELECT 1 FROM dbo.FeeVouchers_Main m2
-                       INNER JOIN dbo.FeeVouchers_Detail d2 ON d2.FV_M_RefID = m2.EntryID AND d2.StudentID = d.StudentID
-                       WHERE m2.FeeVoucherDT > @CurrentDT
-                   ) THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS IsSuperseded
+                   CASE WHEN sup.StudentID IS NOT NULL THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS IsSuperseded
             FROM dbo.FeeVouchers_Detail d
             INNER JOIN dbo.Students s ON s.EntryID = d.StudentID
             LEFT JOIN dbo.Classes c ON c.EntryID = @ClassID
             LEFT JOIN dbo.FeeVoucher_Template t ON t.EntryID = d.FV_T_RefID
-            LEFT JOIN dbo.FeeVouchers_Main_Students_Advances_Adjustments adj ON adj.FV_M_RefID = d.FV_M_RefID AND adj.StudentID = d.StudentID
-            LEFT JOIN (
-                SELECT FV_M_RefID, StudentID, SUM(ISNULL(AmountReceived_Total, 0)) AS AmtRcvd
-                FROM dbo.FeeVouchers_Receiving
-                GROUP BY FV_M_RefID, StudentID
-            ) rcv ON rcv.FV_M_RefID = d.FV_M_RefID AND rcv.StudentID = d.StudentID
+            LEFT JOIN dbo.FeeVouchers_Main_Students_Advances_Adjustments adj ON adj.FV_M_RefID = @MainID AND adj.StudentID = d.StudentID
+            LEFT JOIN BatchReceiving rcv ON rcv.StudentID = d.StudentID
+            LEFT JOIN SupersededStudents sup ON sup.StudentID = d.StudentID
             WHERE d.FV_M_RefID = @MainID
             ORDER BY s.StudentName, ISNULL(t.SortOrder, d.FV_T_RefID), d.FV_T_RefID;",
             new { MainID = main.EntryID, ClassID = classId, CurrentDT = main.FeeVoucherDT })).ToList();

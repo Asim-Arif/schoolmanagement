@@ -91,27 +91,46 @@ public class FeeTemplateService : IFeeTemplateService
         using var db = _dbFactory.CreateConnection();
 
         // Sync any missing heads from Global General Template into this month's template
-        // (handles both initial month creation and newly added Global fee heads)
-        bool alreadyFinalized = await IsMonthlyTemplateFinalizedAsync(year, month);
-        var globals = await GetGlobalTemplateAsync(includeInactive: true);
-        foreach (var g in globals)
+        // (fast-path: skip the 13 INSERT checks if this month already has all global heads)
+        int existingTemplateRows = await db.ExecuteScalarAsync<int>(
+            "SELECT COUNT(1) FROM dbo.FeeVoucher_MonthlyTemplate WHERE ApplyYear = @Year AND ApplyMonth = @Month",
+            new { Year = year, Month = month });
+
+        int globalHeadCount = await db.ExecuteScalarAsync<int>("SELECT COUNT(1) FROM dbo.FeeVoucher_Template");
+
+        if (existingTemplateRows < globalHeadCount)
         {
-            await db.ExecuteAsync(@"
-                IF NOT EXISTS (SELECT 1 FROM dbo.FeeVoucher_MonthlyTemplate WHERE ApplyYear = @Year AND ApplyMonth = @Month AND FV_T_RefID = @FV_T_RefID)
-                INSERT INTO dbo.FeeVoucher_MonthlyTemplate (ApplyYear, ApplyMonth, FV_T_RefID, Description, FieldType, DefaultAmount, SortOrder, IsActive, IsFinalized)
-                VALUES (@Year, @Month, @FV_T_RefID, @Description, @FieldType, @DefaultAmount, @SortOrder, @IsActive, @IsFinalized);",
-                new
-                {
-                    Year = year,
-                    Month = month,
-                    FV_T_RefID = g.EntryID,
-                    g.Description,
-                    g.FieldType,
-                    g.DefaultAmount,
-                    g.SortOrder,
-                    g.IsActive,
-                    IsFinalized = alreadyFinalized ? 1 : 0
-                });
+            bool alreadyFinalized = await IsMonthlyTemplateFinalizedAsync(year, month);
+            if (!alreadyFinalized && existingTemplateRows == 0)
+            {
+                // If legacy/existing vouchers already exist for this month, auto-finalize the monthly template
+                int existingBatches = await db.ExecuteScalarAsync<int>(
+                    "SELECT COUNT(1) FROM dbo.FeeVouchers_Main WHERE YEAR(FeeVoucherDT) = @Year AND MONTH(FeeVoucherDT) = @Month",
+                    new { Year = year, Month = month });
+                if (existingBatches > 0)
+                    alreadyFinalized = true;
+            }
+
+            var globals = await GetGlobalTemplateAsync(includeInactive: true);
+            foreach (var g in globals)
+            {
+                await db.ExecuteAsync(@"
+                    IF NOT EXISTS (SELECT 1 FROM dbo.FeeVoucher_MonthlyTemplate WHERE ApplyYear = @Year AND ApplyMonth = @Month AND FV_T_RefID = @FV_T_RefID)
+                    INSERT INTO dbo.FeeVoucher_MonthlyTemplate (ApplyYear, ApplyMonth, FV_T_RefID, Description, FieldType, DefaultAmount, SortOrder, IsActive, IsFinalized, FinalizedAt, FinalizedBy)
+                    VALUES (@Year, @Month, @FV_T_RefID, @Description, @FieldType, @DefaultAmount, @SortOrder, @IsActive, @IsFinalized, CASE WHEN @IsFinalized = 1 THEN GETDATE() ELSE NULL END, CASE WHEN @IsFinalized = 1 THEN 'Existing Vouchers' ELSE NULL END);",
+                    new
+                    {
+                        Year = year,
+                        Month = month,
+                        FV_T_RefID = g.EntryID,
+                        g.Description,
+                        g.FieldType,
+                        g.DefaultAmount,
+                        g.SortOrder,
+                        g.IsActive,
+                        IsFinalized = alreadyFinalized ? 1 : 0
+                    });
+            }
         }
 
         return (await db.QueryAsync<MonthlyTemplateItemModel>(@"
