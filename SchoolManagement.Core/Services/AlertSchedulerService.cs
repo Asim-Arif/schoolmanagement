@@ -25,7 +25,7 @@ public class AlertSchedulerService : IAlertSchedulerService, IDisposable
     private readonly IExpenseService _expenseService;
     private readonly IReportQueryService _reportQueryService;
     private readonly IPdfReportService _pdfReportService;
-    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IWhatsAppGatewayService _whatsAppGateway;
     private CancellationTokenSource? _cts;
 
     public AlertSchedulerService(
@@ -35,7 +35,7 @@ public class AlertSchedulerService : IAlertSchedulerService, IDisposable
         IExpenseService expenseService,
         IReportQueryService reportQueryService,
         IPdfReportService pdfReportService,
-        IHttpClientFactory httpClientFactory)
+        IWhatsAppGatewayService whatsAppGateway)
     {
         _dbFactory = dbFactory;
         _settingsService = settingsService;
@@ -43,7 +43,7 @@ public class AlertSchedulerService : IAlertSchedulerService, IDisposable
         _expenseService = expenseService;
         _reportQueryService = reportQueryService;
         _pdfReportService = pdfReportService;
-        _httpClientFactory = httpClientFactory;
+        _whatsAppGateway = whatsAppGateway;
     }
 
     public void StartBackgroundLoop()
@@ -262,25 +262,20 @@ public class AlertSchedulerService : IAlertSchedulerService, IDisposable
 
     private async Task SendWhatsAppPdfAsync(SchoolAppSettings settings, string number, string caption, byte[] pdfBytes, string fileName)
     {
-        var client = _httpClientFactory.CreateClient();
-        client.Timeout = TimeSpan.FromSeconds(45);
-        string url = $"{settings.WhatsAppApiUrl.TrimEnd('/')}/send-media";
+        string tempDir = Path.Combine(Path.GetTempPath(), "SchoolManagement_WhatsApp");
+        Directory.CreateDirectory(tempDir);
+        string safeName = string.Concat(fileName.Where(c => char.IsLetterOrDigit(c) || c == '_' || c == '-' || c == '.'));
+        string filePath = Path.Combine(tempDir, $"{DateTime.Now:yyyyMMdd_HHmmss}_{safeName}");
+        await File.WriteAllBytesAsync(filePath, pdfBytes);
 
-        var payload = new
-        {
+        var res = await _whatsAppGateway.SendMessageAsync(
             number,
             caption,
-            filename = fileName,
-            mimetype = "application/pdf",
-            media = Convert.ToBase64String(pdfBytes)
-        };
+            new List<string> { filePath },
+            settings.WhatsAppApiUrl);
 
-        var response = await client.PostAsJsonAsync(url, payload);
-        if (!response.IsSuccessStatusCode)
-        {
-            string err = await response.Content.ReadAsStringAsync();
-            throw new Exception($"WhatsApp API {(int)response.StatusCode}: {err}");
-        }
+        if (!res.Success)
+            throw new Exception(res.Error ?? "WhatsApp send failed.");
     }
 
     private async Task LogDeliveryAsync(int alertId, string channel, string recipient, string subject, string status, string details)

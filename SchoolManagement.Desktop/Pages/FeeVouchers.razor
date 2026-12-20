@@ -1,113 +1,449 @@
 @page "/fee-vouchers"
 
 <div class="container-fluid px-0">
+    <!-- Top Header: Title, Month/Year Selector & 3-Step Wizard Stepper -->
     <div class="glass-card p-3 mb-3">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-2 mb-3 border-bottom">
             <div>
-                <h5 class="fw-bold mb-0"><i class="fas fa-file-invoice-dollar text-primary me-2"></i> Monthly Fee Vouchers</h5>
-                <small class="text-secondary">Generate, review/edit per student, and print 4-copy Regular &amp; Sibling Fee Vouchers</small>
+                <h5 class="fw-bold mb-0"><i class="fas fa-file-invoice-dollar text-primary me-2"></i> Monthly Fee Vouchers Wizard</h5>
+                <small class="text-secondary">Step-by-step guided workflow to finalize templates, verify class charges, generate, print &amp; send vouchers</small>
             </div>
-            <div class="d-flex flex-wrap gap-2">
-                <button type="button" class="btn btn-primary btn-sm" disabled="@(!batchExists || vouchers.Count == 0)" @onclick="PrintRegularVouchersAsync">
-                    <i class="fas fa-print me-1"></i> Print Regular Vouchers (4-Copy)
-                </button>
-                <button type="button" class="btn btn-outline-primary btn-sm" @onclick="PrintSiblingVouchersAsync">
-                    <i class="fas fa-users me-1"></i> Print Sibling Vouchers
-                </button>
-                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(!batchExists || vouchers.Count == 0)" @onclick="PrintClassStatusAsync">
-                    <i class="fas fa-list-alt me-1"></i> Print Class Status
-                </button>
-            </div>
-        </div>
-
-        @if (!isMonthFinalized)
-        {
-            <div class="alert alert-warning py-2 px-3 small d-flex justify-content-between align-items-center mb-3">
-                <span><i class="fas fa-exclamation-triangle me-1"></i> Monthly General Template for <strong>@MonthLabel</strong> is not finalized yet. Finalize it first before generating vouchers.</span>
-                <a href="/fee-templates" class="btn btn-warning btn-sm fw-semibold">Finalize Monthly Template</a>
-            </div>
-        }
-
-        <div class="row g-2 align-items-end">
-            <div class="col-md-2">
-                <label class="form-label small fw-bold text-secondary mb-1">Month</label>
-                <select class="form-select form-select-sm" @bind="selectedMonth" @bind:after="LoadBatchAsync">
-                    @for (int m = 1; m <= 12; m++)
-                    {
-                        <option value="@m">@(new DateTime(2000, m, 1).ToString("MMMM"))</option>
-                    }
-                </select>
-            </div>
-            <div class="col-md-1">
-                <label class="form-label small fw-bold text-secondary mb-1">Year</label>
-                <select class="form-select form-select-sm" @bind="selectedYear" @bind:after="LoadBatchAsync">
-                    @for (int y = DateTime.Today.Year + 2; y >= 2016; y--)
-                    {
-                        <option value="@y">@y</option>
-                    }
-                </select>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label small fw-bold text-secondary mb-1">Class</label>
-                <select class="form-select form-select-sm" @bind="selectedClassId" @bind:after="OnClassChangedAsync">
-                    @foreach (var c in classes)
-                    {
-                        <option value="@c.EntryID">@c.ClassName</option>
-                    }
-                </select>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label small fw-bold text-secondary mb-1">Section</label>
-                <select class="form-select form-select-sm" @bind="selectedSection" @bind:after="LoadBatchAsync">
-                    @foreach (var sec in sections)
-                    {
-                        <option value="@sec">@(string.IsNullOrEmpty(sec) ? "(Default)" : sec)</option>
-                    }
-                </select>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label small fw-bold text-secondary mb-1">Due Date</label>
-                <input type="date" class="form-control form-control-sm" @bind="dueDate" />
-            </div>
-            <div class="col-md-1">
-                <label class="form-label small fw-bold text-secondary mb-1">Months</label>
-                <input type="number" min="1" max="12" class="form-control form-control-sm" @bind="noOfMonths" disabled="@batchExists" />
-            </div>
-            <div class="col-md-2 d-flex justify-content-end gap-1">
-                @if (!batchExists)
-                {
-                    <button type="button" class="btn btn-success btn-sm w-100" disabled="@(isWorking || !isMonthFinalized)" @onclick="GenerateBatchAsync">
-                        <i class="fas fa-bolt me-1"></i> @(isWorking ? "Generating..." : "Generate")
-                    </button>
-                }
-                else
-                {
-                    <button type="button" class="btn btn-outline-primary btn-sm w-100" disabled="@isWorking" @onclick="SaveBatchHeaderAsync">
-                        <i class="fas fa-save me-1"></i> Save Header
-                    </button>
-                }
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <div class="d-flex align-items-center gap-1">
+                    <span class="small fw-bold text-secondary me-1">Billing Month:</span>
+                    <select class="form-select form-select-sm" style="width: 135px;" @bind="selectedMonth" @bind:after="OnMonthOrYearChangedAsync">
+                        @for (int m = 1; m <= 12; m++)
+                        {
+                            <option value="@m">@(new DateTime(2000, m, 1).ToString("MMMM"))</option>
+                        }
+                    </select>
+                    <select class="form-select form-select-sm" style="width: 88px;" @bind="selectedYear" @bind:after="OnMonthOrYearChangedAsync">
+                        @for (int y = DateTime.Today.Year + 2; y >= 2016; y--)
+                        {
+                            <option value="@y">@y</option>
+                        }
+                    </select>
+                </div>
+                <a href="/fee-templates" class="btn btn-outline-secondary btn-sm" title="Advanced Bulk Matrix & Global Template">
+                    <i class="fas fa-sliders-h me-1"></i> Advanced Templates
+                </a>
             </div>
         </div>
 
-        <div class="mt-2">
-            <input class="form-control form-control-sm" @bind="batchNote" placeholder="Voucher footer note (printed on all 4 copies)..." />
+        <!-- 3-Step Visual Stepper -->
+        <div class="row g-2">
+            <div class="col-md-4">
+                <button type="button"
+                        class="w-100 text-start p-2 rounded border d-flex align-items-center gap-2 @(currentStep == 1 ? "bg-primary text-white border-primary shadow-sm" : isMonthFinalized ? "bg-success-subtle text-success-emphasis border-success-subtle" : "bg-light text-dark")"
+                        @onclick="() => GoToStepAsync(1)">
+                    <span class="rounded-circle d-inline-flex align-items-center justify-content-center fw-bold flex-shrink-0 @(currentStep == 1 ? "bg-white text-primary" : isMonthFinalized ? "bg-success text-white" : "bg-secondary text-white")"
+                          style="width: 28px; height: 28px; font-size: 0.85rem;">
+                        @if (isMonthFinalized && currentStep != 1)
+                        {
+                            <i class="fas fa-check"></i>
+                        }
+                        else
+                        {
+                            <span>1</span>
+                        }
+                    </span>
+                    <div style="min-width: 0;">
+                        <div class="fw-bold small text-truncate">Step 1: Monthly Template</div>
+                        <div class="@(currentStep == 1 ? "text-white-50" : "text-secondary")" style="font-size: 0.75rem;">
+                            @(isMonthFinalized ? $"Finalized for {MonthLabel}" : $"Finalize heads for {MonthLabel}")
+                        </div>
+                    </div>
+                </button>
+            </div>
+
+            <div class="col-md-4">
+                <button type="button"
+                        class="w-100 text-start p-2 rounded border d-flex align-items-center gap-2 @(currentStep == 2 ? "bg-primary text-white border-primary shadow-sm" : GeneratedClassCount > 0 && GeneratedClassCount == TotalClassGroupCount ? "bg-success-subtle text-success-emphasis border-success-subtle" : "bg-light text-dark")"
+                        disabled="@(!isMonthFinalized)"
+                        @onclick="() => GoToStepAsync(2)">
+                    <span class="rounded-circle d-inline-flex align-items-center justify-content-center fw-bold flex-shrink-0 @(currentStep == 2 ? "bg-white text-primary" : isMonthFinalized ? "bg-primary-subtle text-primary" : "bg-secondary-subtle text-secondary")"
+                          style="width: 28px; height: 28px; font-size: 0.85rem;">
+                        2
+                    </span>
+                    <div style="min-width: 0;">
+                        <div class="fw-bold small text-truncate">Step 2: Select Class &amp; Generate</div>
+                        <div class="@(currentStep == 2 ? "text-white-50" : "text-secondary")" style="font-size: 0.75rem;">
+                            @GeneratedClassCount of @TotalClassGroupCount classes generated
+                        </div>
+                    </div>
+                </button>
+            </div>
+
+            <div class="col-md-4">
+                <button type="button"
+                        class="w-100 text-start p-2 rounded border d-flex align-items-center gap-2 @(currentStep == 3 ? "bg-primary text-white border-primary shadow-sm" : "bg-light text-dark")"
+                        disabled="@(!isMonthFinalized || GeneratedClassCount == 0)"
+                        @onclick="() => GoToStepAsync(3)">
+                    <span class="rounded-circle d-inline-flex align-items-center justify-content-center fw-bold flex-shrink-0 @(currentStep == 3 ? "bg-white text-primary" : GeneratedClassCount > 0 ? "bg-primary-subtle text-primary" : "bg-secondary-subtle text-secondary")"
+                          style="width: 28px; height: 28px; font-size: 0.85rem;">
+                        3
+                    </span>
+                    <div style="min-width: 0;">
+                        <div class="fw-bold small text-truncate">Step 3: Review, Print &amp; WhatsApp</div>
+                        <div class="@(currentStep == 3 ? "text-white-50" : "text-secondary")" style="font-size: 0.75rem;">
+                            @(batchExists ? $"{SelectedClassName} ({vouchers.Count} students)" : "View & print generated batches")
+                        </div>
+                    </div>
+                </button>
+            </div>
         </div>
     </div>
 
     @if (isLoading)
     {
-        <div class="glass-card p-5 text-center text-secondary"><div class="spinner-border text-primary"></div></div>
-    }
-    else if (!batchExists)
-    {
         <div class="glass-card p-5 text-center text-secondary">
-            <i class="fas fa-file-invoice fa-3x mb-2 text-primary opacity-50"></i>
-            <div class="fw-semibold">No vouchers generated yet for this Class, Section, and @MonthLabel.</div>
-            <small>Finalize the Monthly Template, customize any per-class charges if needed, and click <strong>Generate</strong>.</small>
+            <div class="spinner-border text-primary"></div>
+            <div class="small mt-2">Loading @MonthLabel voucher data...</div>
+        </div>
+    }
+    else if (currentStep == 1)
+    {
+        <!-- ==================== STEP 1: FINALIZE MONTHLY TEMPLATE ==================== -->
+        <div class="glass-card p-3">
+            <div class="alert @(isMonthFinalized ? "alert-success" : "alert-info") py-2 px-3 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <div class="small">
+                    @if (isMonthFinalized)
+                    {
+                        <i class="fas fa-check-circle me-1"></i>
+                        <strong>Monthly Template for @MonthLabel is Finalized.</strong>
+                        <span> You can proceed to Step 2 to select classes and generate vouchers, or unlock if you need to change a common charge.</span>
+                    }
+                    else
+                    {
+                        <i class="fas fa-info-circle me-1"></i>
+                        <strong>Step 1 of 3 — Finalize Monthly Template for @MonthLabel:</strong>
+                        <span> Check all common fee heads and amounts for this month (e.g. Paper Fund, Annual Charges). When ready, click <strong>Finalize &amp; Continue to Step 2</strong>.</span>
+                    }
+                </div>
+                <div class="d-flex gap-2">
+                    @if (isMonthFinalized)
+                    {
+                        <button type="button" class="btn btn-outline-warning btn-sm" disabled="@isWorking" @onclick="UnlockStep1MonthlyTemplateAsync">
+                            <i class="fas fa-unlock me-1"></i> Unlock to Edit
+                        </button>
+                        <button type="button" class="btn btn-primary btn-sm fw-semibold" @onclick="() => GoToStepAsync(2)">
+                            Continue to Step 2 <i class="fas fa-arrow-right ms-1"></i>
+                        </button>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-outline-primary btn-sm" disabled="@isWorking" @onclick="() => SaveStep1MonthlyTemplateAsync(false)">
+                            <i class="fas fa-save me-1"></i> Save Draft
+                        </button>
+                        <button type="button" class="btn btn-success btn-sm fw-semibold" disabled="@isWorking" @onclick="() => SaveStep1MonthlyTemplateAsync(true)">
+                            <i class="fas fa-check-circle me-1"></i> @(isWorking ? "Finalizing..." : "Finalize & Continue to Step 2") <i class="fas fa-arrow-right ms-1"></i>
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered align-middle mb-0" style="font-size: 0.87rem;">
+                    <thead class="table-light text-secondary" style="font-size: 0.78rem; text-transform: uppercase;">
+                        <tr>
+                            <th style="width: 55px;" class="text-center">ID</th>
+                            <th style="width: 75px;" class="text-center">Order</th>
+                            <th>Fee Head Description</th>
+                            <th style="width: 130px;" class="text-center">Type</th>
+                            <th style="width: 170px;" class="text-end">Default Amount (Rs.)</th>
+                            <th style="width: 90px;" class="text-center">Include</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in monthlyItems)
+                        {
+                            <tr class="@(item.FieldType == 1 ? "table-secondary fw-semibold" : "")">
+                                <td class="text-center text-secondary">@item.FV_T_RefID</td>
+                                <td>
+                                    <input type="number" class="form-control form-control-sm text-center" @bind="item.SortOrder" disabled="@isMonthFinalized" />
+                                </td>
+                                <td>
+                                    <input class="form-control form-control-sm" @bind="item.Description" disabled="@isMonthFinalized" />
+                                </td>
+                                <td class="text-center">
+                                    <span class="badge @(item.FieldType == 1 ? "bg-dark" : item.FieldType == 2 ? "bg-warning text-dark" : "bg-primary-subtle text-primary")">
+                                        @(item.FieldType == 1 ? "Total / SubTotal" : item.FieldType == 2 ? "Discount (-)" : "Charge (+)")
+                                    </span>
+                                </td>
+                                <td>
+                                    @if (item.FieldType == 1 || item.FV_T_RefID is 1 or 5 or 8 or 11)
+                                    {
+                                        <span class="small text-muted d-block text-end fst-italic">Auto per student</span>
+                                    }
+                                    else
+                                    {
+                                        <input type="number" class="form-control form-control-sm text-end" @bind="item.DefaultAmount" disabled="@isMonthFinalized" />
+                                    }
+                                </td>
+                                <td class="text-center">
+                                    <input class="form-check-input" type="checkbox" @bind="item.IsActive" disabled="@(isMonthFinalized || item.IsSystem)" />
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+    else if (currentStep == 2)
+    {
+        <!-- ==================== STEP 2: SELECT CLASS, VERIFY HEADS & GENERATE ==================== -->
+        <!-- Class Generation Progress Chips -->
+        @if (classGenSummaries.Count > 0)
+        {
+            <div class="glass-card p-3 mb-3">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="small fw-bold text-secondary text-uppercase">
+                        <i class="fas fa-tasks text-primary me-1"></i> @MonthLabel Class Progress (@GeneratedClassCount / @TotalClassGroupCount Generated)
+                    </span>
+                    <small class="text-muted">Click any pending class to generate, or click a green ✓ class to view/print</small>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    @foreach (var chip in classGenSummaries)
+                    {
+                        bool isCurrent = chip.ClassID == selectedClassId &&
+                                         string.Equals(chip.Section ?? string.Empty, selectedSection ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+                        string label = string.IsNullOrEmpty(chip.Section) ? chip.ClassName : $"{chip.ClassName} ({chip.Section})";
+                        string btnClass = chip.IsGenerated
+                            ? (isCurrent ? "btn-success" : "btn-outline-success")
+                            : (isCurrent ? "btn-primary" : "btn-outline-secondary");
+
+                        <button type="button" class="btn btn-sm @btnClass py-1 px-2" @onclick="() => SelectClassFromChipAsync(chip)">
+                            @if (chip.IsGenerated)
+                            {
+                                <i class="fas fa-check-circle me-1"></i>
+                            }
+                            else
+                            {
+                                <i class="far fa-circle me-1"></i>
+                            }
+                            @label
+                            <span class="badge @(isCurrent ? "bg-white text-dark" : "bg-light text-dark border") ms-1">@chip.ActiveStudentCount</span>
+                        </button>
+                    }
+                </div>
+            </div>
+        }
+
+        <div class="glass-card p-3">
+            <!-- Class & Batch Settings Row -->
+            <div class="row g-2 align-items-end pb-3 mb-3 border-bottom">
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold text-secondary mb-1">Class</label>
+                    <select class="form-select form-select-sm" @bind="selectedClassId" @bind:after="OnClassChangedAsync">
+                        @foreach (var c in classes)
+                        {
+                            <option value="@c.EntryID">@c.ClassName</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-bold text-secondary mb-1">Section</label>
+                    <select class="form-select form-select-sm" @bind="selectedSection" @bind:after="OnSectionChangedAsync">
+                        @foreach (var sec in sections)
+                        {
+                            <option value="@sec">@(string.IsNullOrEmpty(sec) ? "(Default)" : sec)</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-bold text-secondary mb-1">Due Date</label>
+                    <input type="date" class="form-control form-control-sm" @bind="dueDate" />
+                </div>
+                <div class="col-md-1">
+                    <label class="form-label small fw-bold text-secondary mb-1">Months</label>
+                    <input type="number" min="1" max="12" class="form-control form-control-sm" @bind="noOfMonths" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold text-secondary mb-1">Voucher Footer Note</label>
+                    <input class="form-control form-control-sm" @bind="batchNote" placeholder="Printed on all 4 copies..." />
+                </div>
+            </div>
+
+            @if (batchExists)
+            {
+                <div class="alert alert-success d-flex justify-content-between align-items-center mb-0">
+                    <span>
+                        <i class="fas fa-check-circle me-1"></i>
+                        Fee vouchers for <strong>@SelectedClassName (@(string.IsNullOrEmpty(selectedSection) ? "Default" : selectedSection))</strong> are already generated for <strong>@MonthLabel</strong> (@vouchers.Count students).
+                    </span>
+                    <button type="button" class="btn btn-success btn-sm fw-semibold" @onclick="() => currentStep = 3">
+                        Open Generated Vouchers <i class="fas fa-arrow-right ms-1"></i>
+                    </button>
+                </div>
+            }
+            else
+            {
+                <!-- Clear Pre-Generation Operator Instructions -->
+                <div class="alert alert-warning py-2 px-3 mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="small">
+                        <i class="fas fa-exclamation-triangle me-1"></i>
+                        <strong>Check all fee heads carefully before generating!</strong>
+                        Review the template below for <strong>@SelectedClassName (@(string.IsNullOrEmpty(selectedSection) ? "Default" : selectedSection))</strong>. Any amount you adjust here applies <em>only to this class</em> for @MonthLabel.
+                    </div>
+                    @if (SelectedClassSummary != null)
+                    {
+                        <span class="badge bg-dark text-white py-1 px-2">
+                            @SelectedClassSummary.ActiveStudentCount Active Students (@SelectedClassSummary.FullFeeCount Full Fee • @SelectedClassSummary.SiblingCount Sibling)
+                        </span>
+                    }
+                </div>
+
+                <!-- Effective Class Template Table -->
+                <div class="table-responsive mb-3">
+                    <table class="table table-sm table-bordered align-middle mb-0" style="font-size: 0.87rem;">
+                        <thead class="table-light text-secondary" style="font-size: 0.78rem; text-transform: uppercase;">
+                            <tr>
+                                <th style="width: 55px;" class="text-center">ID</th>
+                                <th>Fee Head (Effective for @SelectedClassName)</th>
+                                <th style="width: 130px;" class="text-center">Type</th>
+                                <th style="width: 170px;" class="text-end">Amount (Rs.)</th>
+                                <th style="width: 90px;" class="text-center">Include</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in classTemplateItems)
+                            {
+                                bool isAutoHead = item.FieldType == 1 || item.FV_T_RefID is 1 or 5 or 8 or 11;
+                                <tr class="@(item.FieldType == 1 ? "table-secondary fw-semibold" : !item.IsActive ? "table-light text-muted" : "")">
+                                    <td class="text-center text-secondary">@item.FV_T_RefID</td>
+                                    <td class="@(!item.IsActive ? "text-decoration-line-through" : "")">@item.Description</td>
+                                    <td class="text-center">
+                                        <span class="badge @(item.FieldType == 1 ? "bg-dark" : item.FieldType == 2 ? "bg-warning text-dark" : "bg-primary-subtle text-primary")">
+                                            @(item.FieldType == 1 ? "Total / SubTotal" : item.FieldType == 2 ? "Discount (-)" : "Charge (+)")
+                                        </span>
+                                    </td>
+                                    <td>
+                                        @if (isAutoHead)
+                                        {
+                                            <span class="small text-muted d-block text-end fst-italic">Auto per student</span>
+                                        }
+                                        else
+                                        {
+                                            <input type="number" class="form-control form-control-sm text-end"
+                                                   value="@item.Amount"
+                                                   disabled="@(!item.IsActive)"
+                                                   @onchange="(e) => OnClassTemplateAmountChanged(item, e)" />
+                                        }
+                                    </td>
+                                    <td class="text-center">
+                                        @if (item.FieldType == 1 || item.FV_T_RefID is 1 or 8 or 11 or 12 or 13)
+                                        {
+                                            <input class="form-check-input" type="checkbox" checked disabled />
+                                        }
+                                        else
+                                        {
+                                            <input class="form-check-input" type="checkbox"
+                                                   checked="@item.IsActive"
+                                                   @onchange="(e) => OnClassTemplateActiveChanged(item, e)" />
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Safety Confirmation Checkbox + Generate Action -->
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 p-3 rounded bg-light border">
+                    <div class="form-check mb-0">
+                        <input class="form-check-input" type="checkbox" id="chkVerifyGenerate" @bind="hasVerifiedBeforeGenerate" />
+                        <label class="form-check-label fw-semibold small text-dark" for="chkVerifyGenerate">
+                            I have carefully checked all fee heads, amounts, and the Due Date (<strong>@dueDate.ToString("dd-MMM-yyyy")</strong>) for <strong>@SelectedClassName</strong>.
+                        </label>
+                    </div>
+                    <button type="button"
+                            class="btn btn-success btn-sm px-4 fw-bold"
+                            disabled="@(isWorking || !hasVerifiedBeforeGenerate || selectedClassId <= 0)"
+                            @onclick="GenerateBatchAsync">
+                        <i class="fas fa-bolt me-1"></i> @(isWorking ? "Generating..." : $"Generate Vouchers for {SelectedClassName}")
+                    </button>
+                </div>
+            }
         </div>
     }
     else
     {
+        <!-- ==================== STEP 3: REVIEW, EDIT, PRINT & SEND WHATSAPP ==================== -->
+        <div class="glass-card p-3 mb-3">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-2 mb-3 border-bottom">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => GoToStepAsync(2)">
+                        <i class="fas fa-arrow-left me-1"></i> Generate Another Class
+                    </button>
+                    <span class="fw-bold text-dark">
+                        @SelectedClassName (@(string.IsNullOrEmpty(selectedSection) ? "Default" : selectedSection)) — @MonthLabel
+                    </span>
+                    <span class="badge bg-success-subtle text-success border border-success-subtle">
+                        @vouchers.Count Vouchers (@RegularVoucherCount Full Fee • @SiblingVoucherCount Sibling)
+                    </span>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-success btn-sm" disabled="@(!batchExists || vouchers.Count == 0)" @onclick="OpenBulkWhatsAppModalAsync">
+                        <i class="fab fa-whatsapp me-1"></i> Send Class Vouchers (WhatsApp)
+                    </button>
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@(!batchExists || RegularVoucherCount == 0)" @onclick="PrintRegularVouchersAsync">
+                        <i class="fas fa-print me-1"></i> Print Regular (@RegularVoucherCount)
+                    </button>
+                    <button type="button" class="btn btn-outline-dark btn-sm" disabled="@(!batchExists || vouchers.Count == 0)" @onclick="PrintAllClassVouchersAsync">
+                        <i class="fas fa-copy me-1"></i> Print All Class (@vouchers.Count)
+                    </button>
+                    <button type="button" class="btn btn-outline-primary btn-sm" @onclick="PrintSiblingVouchersAsync">
+                        <i class="fas fa-users me-1"></i> Print Sibling Vouchers
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(!batchExists || vouchers.Count == 0)" @onclick="PrintClassStatusAsync">
+                        <i class="fas fa-list-alt me-1"></i> Print Class Status
+                    </button>
+                    <button type="button" class="btn btn-outline-warning btn-sm" disabled="@(!batchExists || vouchers.Count == 0 || UnlockedVoucherCount == 0)" @onclick="OpenBulkEditClassModalAsync" title="Edit fee heads for all unpaid students in this class">
+                        <i class="fas fa-edit me-1"></i> Bulk Edit Class
+                    </button>
+                    <button type="button" class="btn btn-outline-danger btn-sm" disabled="@(!CanDeleteBatch)" @onclick="() => showDeleteBatchModal = true" title="@(CanDeleteBatch ? "Delete this batch and return to Step 2 to regenerate" : "Disabled because payments or newer month vouchers exist")">
+                        <i class="fas fa-trash-alt me-1"></i> Delete &amp; Regenerate
+                    </button>
+                </div>
+            </div>
+
+            <!-- Batch Switcher & Header Editor -->
+            <div class="row g-2 align-items-end">
+                <div class="col-md-2">
+                    <label class="form-label small fw-bold text-secondary mb-1">Class</label>
+                    <select class="form-select form-select-sm" @bind="selectedClassId" @bind:after="OnClassChangedAsync">
+                        @foreach (var c in classes)
+                        {
+                            <option value="@c.EntryID">@c.ClassName</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-bold text-secondary mb-1">Section</label>
+                    <select class="form-select form-select-sm" @bind="selectedSection" @bind:after="OnSectionChangedAsync">
+                        @foreach (var sec in sections)
+                        {
+                            <option value="@sec">@(string.IsNullOrEmpty(sec) ? "(Default)" : sec)</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-bold text-secondary mb-1">Due Date</label>
+                    <input type="date" class="form-control form-control-sm" @bind="dueDate" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold text-secondary mb-1">Voucher Footer Note</label>
+                    <input class="form-control form-control-sm" @bind="batchNote" placeholder="Voucher footer note (printed on all 4 copies)..." />
+                </div>
+                <div class="col-md-2">
+                    <button type="button" class="btn btn-outline-primary btn-sm w-100" disabled="@isWorking" @onclick="SaveBatchHeaderAsync">
+                        <i class="fas fa-save me-1"></i> Save Header
+                    </button>
+                </div>
+            </div>
+        </div>
+
         <div class="row g-3">
             <!-- Student Selector List -->
             <div class="col-lg-4">
@@ -115,7 +451,7 @@
                     <div class="mb-2">
                         <input class="form-control form-control-sm" placeholder="Search student in this class..." @bind="studentSearch" @bind:event="oninput" />
                     </div>
-                    <div class="list-group list-group-flush" style="max-height: 58vh; overflow-y: auto;">
+                    <div class="list-group list-group-flush" style="max-height: 55vh; overflow-y: auto;">
                         @foreach (var v in FilteredVouchers)
                         {
                             bool selected = selectedVoucher?.StudentID == v.StudentID;
@@ -156,7 +492,7 @@
                                 </small>
                             </div>
                             <div class="d-flex gap-2">
-                                <button type="button" class="btn btn-outline-success btn-sm" @onclick="() => SendSingleWhatsApp(selectedVoucher)" title="Open WhatsApp message for parent">
+                                <button type="button" class="btn btn-outline-success btn-sm" @onclick="() => SendSingleWhatsApp(selectedVoucher)" title="Send WhatsApp message to parent">
                                     <i class="fab fa-whatsapp me-1"></i> WhatsApp Parent
                                 </button>
                                 <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => PrintSingleVoucherAsync(selectedVoucher)">
@@ -218,3 +554,272 @@
         </div>
     }
 </div>
+
+@if (showBulkEditClassModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(15, 23, 42, 0.55);">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
+                <div class="modal-header border-bottom py-2 px-3">
+                    <div>
+                        <h6 class="modal-title fw-bold mb-0">
+                            <i class="fas fa-edit text-warning me-2"></i> Bulk Edit Class Charges — @SelectedClassName (@(string.IsNullOrEmpty(selectedSection) ? "Default" : selectedSection))
+                        </h6>
+                        <small class="text-secondary">@MonthLabel • Updates all unlocked students and recalculates Sub-Total &amp; Grand Total</small>
+                    </div>
+                    <button type="button" class="btn-close" disabled="@isWorking" @onclick="() => showBulkEditClassModal = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="alert @(LockedVoucherCount > 0 ? "alert-warning" : "alert-info") py-2 px-3 small mb-3">
+                        <i class="fas fa-shield-alt me-1"></i>
+                        <strong>@UnlockedVoucherCount</strong> unpaid student(s) will be updated.
+                        @if (LockedVoucherCount > 0)
+                        {
+                            <span> <strong>@LockedVoucherCount</strong> already-paid/locked student(s) will be safely skipped.</span>
+                        }
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle mb-0" style="font-size: 0.86rem;">
+                            <thead class="table-light text-secondary" style="font-size: 0.78rem; text-transform: uppercase;">
+                                <tr>
+                                    <th style="width: 55px;" class="text-center">ID</th>
+                                    <th>Fee Head</th>
+                                    <th style="width: 120px;" class="text-center">Type</th>
+                                    <th style="width: 160px;" class="text-end">New Amount (Rs.)</th>
+                                    <th style="width: 85px;" class="text-center">Active</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in bulkEditHeads)
+                                {
+                                    bool isAuto = item.FieldType == 1 || item.FV_T_RefID is 1 or 5 or 8 or 11;
+                                    if (isAuto) continue;
+                                    <tr>
+                                        <td class="text-center text-secondary">@item.FV_T_RefID</td>
+                                        <td><input class="form-control form-control-sm" @bind="item.Description" /></td>
+                                        <td class="text-center">
+                                            <span class="badge @(item.FieldType == 2 ? "bg-warning text-dark" : "bg-primary-subtle text-primary")">
+                                                @(item.FieldType == 2 ? "Discount (-)" : "Charge (+)")
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <input type="number" class="form-control form-control-sm text-end" @bind="item.Amount" disabled="@(!item.IsActive)" />
+                                        </td>
+                                        <td class="text-center">
+                                            <input class="form-check-input" type="checkbox" @bind="item.IsActive" />
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer border-top py-2 px-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@isWorking" @onclick="() => showBulkEditClassModal = false">Cancel</button>
+                    <button type="button" class="btn btn-warning btn-sm fw-bold" disabled="@isWorking" @onclick="ApplyBulkEditClassAsync">
+                        <i class="fas fa-check-circle me-1"></i> @(isWorking ? "Updating..." : $"Apply to {UnlockedVoucherCount} Students")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (showDeleteBatchModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(15, 23, 42, 0.55);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
+                <div class="modal-header border-bottom py-2 px-3 bg-danger-subtle">
+                    <h6 class="modal-title fw-bold text-danger mb-0">
+                        <i class="fas fa-exclamation-triangle me-2"></i> Delete &amp; Regenerate Class Vouchers?
+                    </h6>
+                    <button type="button" class="btn-close" disabled="@isWorking" @onclick="() => showDeleteBatchModal = false"></button>
+                </div>
+                <div class="modal-body p-3 small">
+                    <p class="mb-2">
+                        This will delete all <strong>@vouchers.Count</strong> generated vouchers for
+                        <strong>@SelectedClassName (@(string.IsNullOrEmpty(selectedSection) ? "Default" : selectedSection))</strong> — <strong>@MonthLabel</strong>
+                        (0 payments recorded) and take you straight back to <strong>Step 2</strong> so you can adjust any fee heads, tuition fees, or due date and regenerate cleanly.
+                    </p>
+                    <p class="text-muted mb-0">No student payments or other classes will be affected.</p>
+                </div>
+                <div class="modal-footer border-top py-2 px-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@isWorking" @onclick="() => showDeleteBatchModal = false">Cancel</button>
+                    <button type="button" class="btn btn-danger btn-sm fw-bold" disabled="@isWorking" @onclick="ConfirmDeleteBatchAsync">
+                        <i class="fas fa-trash-alt me-1"></i> @(isWorking ? "Deleting..." : "Yes, Delete & Go to Step 2")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (showBulkWaModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(15, 23, 42, 0.55);">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
+                <div class="modal-header border-bottom py-2 px-3">
+                    <div>
+                        <h6 class="modal-title fw-bold mb-0">
+                            <i class="fab fa-whatsapp text-success me-2"></i> Send Class Fee Vouchers via WhatsApp
+                        </h6>
+                        <small class="text-secondary">
+                            @SelectedClassName (@(string.IsNullOrEmpty(selectedSection) ? "Default" : selectedSection)) — @MonthLabel
+                        </small>
+                    </div>
+                    <button type="button" class="btn-close" disabled="@isBulkSending" @onclick="CloseBulkWhatsAppModal"></button>
+                </div>
+
+                <div class="modal-body p-3">
+                    <!-- Gateway Connection Status -->
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-2 rounded border mb-3 @(bulkWaStatus?.IsConnected == true ? "bg-success-subtle border-success-subtle" : "bg-warning-subtle border-warning-subtle")">
+                        <div class="small">
+                            <strong>WhatsApp Service:</strong>
+                            @if (isCheckingBulkStatus)
+                            {
+                                <span class="ms-1 text-secondary">Checking connection...</span>
+                            }
+                            else if (bulkWaStatus?.IsConnected == true)
+                            {
+                                <span class="badge bg-success ms-1">CONNECTED</span>
+                                <span class="text-success-emphasis ms-1">Ready to send PDF vouchers automatically</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-danger ms-1">@(bulkWaStatus?.Status ?? "OFFLINE")</span>
+                                <span class="text-dark ms-1">@(bulkWaStatus?.Error ?? "Start the WhatsApp service & scan QR in School Settings.")</span>
+                            }
+                        </div>
+                        <button type="button" class="btn btn-outline-dark btn-sm" disabled="@(isCheckingBulkStatus || isBulkSending)" @onclick="RefreshBulkWhatsAppStatusAsync">
+                            <i class="fas fa-sync-alt me-1"></i> Refresh Status
+                        </button>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(bulkWaStatus?.QrDataUrl))
+                    {
+                        <div class="text-center p-2 mb-3 bg-light rounded border">
+                            <div class="small fw-semibold mb-1">Scan this QR code with WhatsApp on the school phone, then click Refresh Status:</div>
+                            <img src="@bulkWaStatus.QrDataUrl" alt="WhatsApp QR" style="width: 170px; height: 170px;" />
+                        </div>
+                    }
+
+                    <!-- Options & Message Template -->
+                    <div class="row g-2 mb-2">
+                        <div class="col-md-7 d-flex align-items-center">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="chkOnlyUnpaid" disabled="@isBulkSending" @bind="bulkOnlyUnpaid" @bind:after="RebuildBulkQueue" />
+                                <label class="form-check-label small fw-semibold" for="chkOnlyUnpaid">
+                                    Only send to students with Balance Due &gt; 0
+                                </label>
+                            </div>
+                        </div>
+                        <div class="col-md-5 d-flex align-items-center justify-content-md-end gap-2">
+                            <label class="small fw-semibold text-secondary mb-0">Delay (sec):</label>
+                            <input type="number" min="1" max="30" class="form-control form-control-sm" style="width: 72px;" disabled="@isBulkSending" @bind="bulkDelaySeconds" />
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-secondary mb-1">Message Template</label>
+                        <textarea class="form-control form-control-sm" rows="3" disabled="@isBulkSending" @bind="bulkMessageTemplate"></textarea>
+                        <small class="text-muted">Placeholders: <code>{StudentName}</code>, <code>{ClassName}</code>, <code>{Month}</code>, <code>{Amount}</code>, <code>{DueDate}</code>, <code>{SchoolName}</code></small>
+                    </div>
+
+                    <!-- Progress Bar -->
+                    @if (isBulkSending || bulkProcessedCount > 0)
+                    {
+                        int pct = bulkQueue.Count > 0 ? (int)Math.Round(bulkProcessedCount * 100.0 / bulkQueue.Count) : 0;
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between small fw-semibold mb-1">
+                                <span>@bulkProgressText</span>
+                                <span>@bulkProcessedCount / @bulkQueue.Count (@pct%)</span>
+                            </div>
+                            <div class="progress" style="height: 10px;">
+                                <div class="progress-bar bg-success @(isBulkSending ? "progress-bar-striped progress-bar-animated" : "")" style="width: @pct%"></div>
+                            </div>
+                            <div class="d-flex gap-3 small mt-1">
+                                <span class="text-success fw-semibold">Sent: @bulkQueue.Count(x => x.State == "Sent")</span>
+                                <span class="text-warning fw-semibold">Skipped: @bulkQueue.Count(x => x.State == "Skipped")</span>
+                                <span class="text-danger fw-semibold">Failed: @bulkQueue.Count(x => x.State == "Failed")</span>
+                            </div>
+                        </div>
+                    }
+
+                    <!-- Queue Preview / Live Status Table -->
+                    <div class="table-responsive border rounded" style="max-height: 260px; overflow-y: auto;">
+                        <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.83rem;">
+                            <thead class="table-light sticky-top">
+                                <tr>
+                                    <th class="ps-2">Student</th>
+                                    <th>Phone</th>
+                                    <th class="text-end">Payable</th>
+                                    <th class="text-center" style="width: 110px;">Status</th>
+                                    <th>Note</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in bulkQueue)
+                                {
+                                    <tr>
+                                        <td class="ps-2 fw-semibold">@item.Voucher.StudentName</td>
+                                        <td>@(string.IsNullOrWhiteSpace(item.FormattedPhone) ? "-" : item.FormattedPhone)</td>
+                                        <td class="text-end">Rs. @item.Voucher.Payable.ToString("N0")</td>
+                                        <td class="text-center">
+                                            @if (item.State == "Sent")
+                                            {
+                                                <span class="badge bg-success">Sent</span>
+                                            }
+                                            else if (item.State == "Sending")
+                                            {
+                                                <span class="badge bg-primary">Sending...</span>
+                                            }
+                                            else if (item.State == "Skipped")
+                                            {
+                                                <span class="badge bg-warning text-dark">Skipped</span>
+                                            }
+                                            else if (item.State == "Failed")
+                                            {
+                                                <span class="badge bg-danger">Failed</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-secondary-subtle text-secondary">Pending</span>
+                                            }
+                                        </td>
+                                        <td class="small text-secondary">@item.Note</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="modal-footer border-top py-2 px-3 d-flex justify-content-between">
+                    <small class="text-secondary">
+                        Ready to send: <strong>@bulkQueue.Count(x => !string.IsNullOrWhiteSpace(x.FormattedPhone))</strong> of <strong>@bulkQueue.Count</strong> students
+                    </small>
+                    <div class="d-flex gap-2">
+                        @if (isBulkSending)
+                        {
+                            <button type="button" class="btn btn-danger btn-sm" @onclick="CancelBulkWhatsApp">
+                                <i class="fas fa-stop me-1"></i> Stop Sending
+                            </button>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CloseBulkWhatsAppModal">Close</button>
+                            <button type="button" class="btn btn-success btn-sm"
+                                    disabled="@(bulkWaStatus?.IsConnected != true || bulkQueue.All(x => string.IsNullOrWhiteSpace(x.FormattedPhone)))"
+                                    @onclick="StartBulkWhatsAppAsync">
+                                <i class="fab fa-whatsapp me-1"></i> Start Sending (@bulkQueue.Count(x => !string.IsNullOrWhiteSpace(x.FormattedPhone)))
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}

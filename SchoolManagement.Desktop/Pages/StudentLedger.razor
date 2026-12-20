@@ -1,0 +1,433 @@
+@page "/student-ledger"
+@page "/student-ledger/{StudentId:int}"
+
+<div class="container-fluid px-0">
+    <!-- Top Filter & Student Selector Bar -->
+    <div class="glass-card p-3 mb-3">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-2 mb-3 border-bottom">
+            <div>
+                <h5 class="fw-bold mb-0"><i class="fas fa-book-open text-primary me-2"></i> Student Fee Ledger</h5>
+                <small class="text-secondary">360° view of generated fee vouchers, received amounts, pending arrears &amp; account statement</small>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(selectedStudentId <= 0 || isLoadingLedger)" @onclick="RefreshLedgerAsync">
+                    <i class="fas fa-sync-alt me-1"></i> Refresh
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" disabled="@(ledger == null)" @onclick="PrintLedgerPdfAsync">
+                    <i class="fas fa-print me-1"></i> Print Ledger PDF
+                </button>
+            </div>
+        </div>
+
+        <div class="row g-2 align-items-end">
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-secondary mb-1">Class</label>
+                <select class="form-select form-select-sm" @bind="selectedClassId" @bind:after="OnFilterChangedAsync">
+                    <option value="0">&lt;All Classes&gt;</option>
+                    @foreach (var c in classes)
+                    {
+                        <option value="@c.EntryID">@c.ClassName</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-bold text-secondary mb-1">Search Student</label>
+                <input class="form-control form-control-sm"
+                       placeholder="Type ID, Name, Father, CNIC, Phone..."
+                       value="@searchText"
+                       @oninput="OnSearchInputAsync" />
+            </div>
+            <div class="col-md-5">
+                <label class="form-label small fw-bold text-secondary mb-1">Select Student (@FilteredStudents.Count matched)</label>
+                <select class="form-select form-select-sm" value="@selectedStudentId" @onchange="OnStudentDropdownChangedAsync">
+                    @if (FilteredStudents.Count == 0)
+                    {
+                        <option value="0">-- No matching students --</option>
+                    }
+                    else
+                    {
+                        @foreach (var s in FilteredStudents)
+                        {
+                            <option value="@s.EntryID">
+                                [@s.EntryID] @s.StudentName — @(string.IsNullOrWhiteSpace(s.FatherName) ? "" : $"S/O {s.FatherName} | ")@s.ClassName (@s.Section)@(s.Active ? "" : " [Inactive]")
+                            </option>
+                        }
+                    }
+                </select>
+            </div>
+            <div class="col-md-2 pb-1">
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" id="chkLedgerInactive" @bind="showInactive" @bind:after="OnFilterChangedAsync" />
+                    <label class="form-check-label small fw-semibold" for="chkLedgerInactive">Include Inactive</label>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (isLoadingStudents || isLoadingLedger)
+    {
+        <div class="glass-card p-5 text-center text-secondary">
+            <div class="spinner-border text-primary"></div>
+            <div class="small mt-2">Loading student ledger...</div>
+        </div>
+    }
+    else if (ledger == null)
+    {
+        <div class="glass-card p-5 text-center text-secondary">
+            <i class="fas fa-user-graduate fa-3x mb-2 text-primary opacity-50"></i>
+            <div class="fw-semibold">Select a student above to view their Fee Ledger.</div>
+        </div>
+    }
+    else
+    {
+        <!-- Student Profile Strip -->
+        <div class="glass-card p-3 mb-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <h6 class="fw-bold mb-1">
+                        @ledger.Student.StudentName
+                        <span class="badge bg-light text-dark border ms-1">#@ledger.Student.EntryID</span>
+                        @if (ledger.Student.Sibling)
+                        {
+                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1">Sibling</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1">Full Fee</span>
+                        }
+                        <span class="badge @(ledger.Student.Active ? "bg-success-subtle text-success" : "bg-danger-subtle text-danger") ms-1">
+                            @(ledger.Student.Active ? "Active" : "Inactive")
+                        </span>
+                    </h6>
+                    <div class="small text-secondary">
+                        <span><strong>Father:</strong> @(string.IsNullOrWhiteSpace(ledger.Student.FatherName) ? "-" : ledger.Student.FatherName)</span>
+                        <span class="mx-2">|</span>
+                        <span><strong>Class:</strong> @ledger.Student.ClassName (@ledger.Student.Section)</span>
+                        <span class="mx-2">|</span>
+                        <span><strong>Phone:</strong> @(string.IsNullOrWhiteSpace(ledger.Student.CellPhoneNo) ? "-" : ledger.Student.CellPhoneNo)</span>
+                        <span class="mx-2">|</span>
+                        <span><strong>Monthly Tuition:</strong> Rs. @ledger.Student.MonthlyTutionFee.ToString("N0")</span>
+                        @if (ledger.Student.VanCharges > 0)
+                        {
+                            <span class="mx-2">|</span>
+                            <span><strong>Van:</strong> Rs. @ledger.Student.VanCharges.ToString("N0")</span>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4 KPI Summary Cards -->
+        <div class="row g-3 mb-3">
+            <div class="col-md-3">
+                <div class="glass-card p-3 h-100">
+                    <div class="small text-secondary fw-semibold text-uppercase">Total Billed (Own Charges)</div>
+                    <div class="fs-5 fw-bold text-dark mt-1" style="font-variant-numeric: tabular-nums;">Rs. @ledger.TotalOwnChargesBilled.ToString("N0")</div>
+                    <div class="small text-secondary mt-1">
+                        @ledger.TotalVouchersCount voucher(s) generated@(ledger.OpeningPending > 0 ? $" • Opening: Rs. {ledger.OpeningPending:N0}" : "")
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="glass-card p-3 h-100">
+                    <div class="small text-secondary fw-semibold text-uppercase">Total Received</div>
+                    <div class="fs-5 fw-bold text-success mt-1" style="font-variant-numeric: tabular-nums;">Rs. @ledger.TotalReceivedAll.ToString("N0")</div>
+                    <div class="small text-secondary mt-1">
+                        @ledger.Receipts.Count receipt(s)@(ledger.TotalAdvanceDeposits > 0 ? $" • Adv: Rs. {ledger.TotalAdvanceDeposits:N0}" : "")
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="glass-card p-3 h-100">
+                    <div class="small text-secondary fw-semibold text-uppercase">Current Balance Due</div>
+                    <div class="fs-5 fw-bold @(ledger.CurrentBalanceDue > 0 ? "text-danger" : "text-success") mt-1" style="font-variant-numeric: tabular-nums;">
+                        Rs. @ledger.CurrentBalanceDue.ToString("N0")
+                    </div>
+                    <div class="small text-secondary mt-1">
+                        @(ledger.CurrentBalanceDue > 0 ? $"{ledger.PendingMonths.Count} pending month(s)" : "All dues cleared")
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="glass-card p-3 h-100">
+                    <div class="small text-secondary fw-semibold text-uppercase">Available Advance Balance</div>
+                    <div class="fs-5 fw-bold text-primary mt-1" style="font-variant-numeric: tabular-nums;">Rs. @ledger.AdvanceBalance.ToString("N0")</div>
+                    <div class="small text-secondary mt-1">Unadjusted advance credit</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Month-Wise Pending Arrears Strip -->
+        @if (ledger.PendingMonths.Count > 0)
+        {
+            <div class="glass-card p-3 mb-3 border-start border-warning border-4">
+                <div class="small fw-bold text-warning-emphasis mb-2">
+                    <i class="fas fa-exclamation-circle me-1"></i> PENDING MONTHS BREAKDOWN (FIFO)
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    @foreach (var pm in ledger.PendingMonths)
+                    {
+                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle py-1 px-2" style="font-size: 0.8rem;">
+                            @pm.MonthLabel • Due: Rs. @pm.RemainingPending.ToString("N0")
+                        </span>
+                    }
+                </div>
+            </div>
+        }
+
+        <!-- Tabbed Ledger Details -->
+        <div class="glass-card p-3">
+            <ul class="nav nav-pills nav-sm gap-2 pb-2 mb-3 border-bottom">
+                <li class="nav-item">
+                    <button type="button" class="nav-link py-1 px-3 @(activeTab == "vouchers" ? "active" : "")" @onclick='() => activeTab = "vouchers"'>
+                        <i class="fas fa-file-invoice-dollar me-1"></i> Generated Vouchers (@ledger.Vouchers.Count)
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button type="button" class="nav-link py-1 px-3 @(activeTab == "receipts" ? "active" : "")" @onclick='() => activeTab = "receipts"'>
+                        <i class="fas fa-hand-holding-usd me-1"></i> Payments &amp; Advances (@(ledger.Receipts.Count + ledger.Advances.Count))
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button type="button" class="nav-link py-1 px-3 @(activeTab == "statement" ? "active" : "")" @onclick='() => activeTab = "statement"'>
+                        <i class="fas fa-list-ol me-1"></i> Chronological Statement (@ledger.Statement.Count)
+                    </button>
+                </li>
+            </ul>
+
+            @if (activeTab == "vouchers")
+            {
+                @if (ledger.Vouchers.Count == 0)
+                {
+                    <div class="py-4 text-center text-muted small">No fee vouchers have been generated for this student yet.</div>
+                }
+                else
+                {
+                    <div class="table-responsive" style="max-height: 48vh; overflow-y: auto;">
+                        <table class="table table-hover table-sm align-middle mb-0" style="font-size: 0.86rem; font-variant-numeric: tabular-nums;">
+                            <thead class="table-light text-secondary sticky-top" style="font-size: 0.78rem; text-transform: uppercase; z-index: 2;">
+                                <tr>
+                                    <th class="ps-2">Month</th>
+                                    <th>Voucher #</th>
+                                    <th>Due Date</th>
+                                    <th class="text-end">Own Charges</th>
+                                    <th class="text-end">Prev. Pending</th>
+                                    <th class="text-end">Voucher Total</th>
+                                    <th class="text-end">Adv. Adj.</th>
+                                    <th class="text-end">Net Payable</th>
+                                    <th class="text-end">Received</th>
+                                    <th class="text-end">Balance</th>
+                                    <th class="text-center">Status</th>
+                                    <th class="text-center" style="width: 110px;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var v in ledger.Vouchers)
+                                {
+                                    <tr>
+                                        <td class="ps-2 fw-bold">@v.FeeVoucherDT.ToString("MMM yyyy")</td>
+                                        <td>#@v.MainEntryID</td>
+                                        <td>@v.DueDT.ToString("dd-MMM-yyyy")</td>
+                                        <td class="text-end">Rs. @v.OwnMonthCharges.ToString("N0")</td>
+                                        <td class="text-end text-secondary">@(v.PrevPending > 0 ? $"Rs. {v.PrevPending:N0}" : "-")</td>
+                                        <td class="text-end fw-semibold">Rs. @v.TotalAmount.ToString("N0")</td>
+                                        <td class="text-end text-primary">@(v.AdvanceAdjusted > 0 ? $"Rs. {v.AdvanceAdjusted:N0}" : "-")</td>
+                                        <td class="text-end fw-semibold">Rs. @v.Payable.ToString("N0")</td>
+                                        <td class="text-end text-success fw-semibold">Rs. @v.AmountReceived.ToString("N0")</td>
+                                        <td class="text-end @(v.BalanceDue > 0 && !v.IsSuperseded ? "text-danger fw-bold" : "text-secondary")">
+                                            Rs. @v.BalanceDue.ToString("N0")
+                                        </td>
+                                        <td class="text-center">
+                                            @if (v.StatusLabel == "Paid")
+                                            {
+                                                <span class="badge bg-success-subtle text-success rounded-pill">Paid</span>
+                                            }
+                                            else if (v.StatusLabel == "Carried Fwd")
+                                            {
+                                                <span class="badge bg-secondary-subtle text-secondary rounded-pill">Carried Fwd</span>
+                                            }
+                                            else if (v.StatusLabel == "Partial")
+                                            {
+                                                <span class="badge bg-warning-subtle text-warning-emphasis rounded-pill">Partial</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-danger-subtle text-danger rounded-pill">Unpaid</span>
+                                            }
+                                        </td>
+                                        <td class="text-center">
+                                            <div class="btn-group btn-group-sm">
+                                                <button type="button" class="btn btn-outline-primary py-0 px-2" @onclick="() => inspectedVoucher = v" title="View Voucher Breakdown">
+                                                    <i class="fas fa-eye"></i>
+                                                </button>
+                                                <button type="button" class="btn btn-outline-secondary py-0 px-2" @onclick="() => PrintVoucherAsync(v)" title="Print 4-Copy Voucher">
+                                                    <i class="fas fa-print"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+            else if (activeTab == "receipts")
+            {
+                <h6 class="fw-bold text-success small text-uppercase mb-2">Fee Receipts (@ledger.Receipts.Count)</h6>
+                @if (ledger.Receipts.Count == 0)
+                {
+                    <div class="py-3 text-center text-muted small">No fee receipts recorded for this student yet.</div>
+                }
+                else
+                {
+                    <div class="table-responsive mb-3" style="max-height: 36vh; overflow-y: auto;">
+                        <table class="table table-hover table-sm align-middle mb-0" style="font-size: 0.86rem; font-variant-numeric: tabular-nums;">
+                            <thead class="table-light text-secondary sticky-top" style="font-size: 0.78rem; text-transform: uppercase;">
+                                <tr>
+                                    <th class="ps-2">Receive Date</th>
+                                    <th>Receipt #</th>
+                                    <th>Against Voucher</th>
+                                    <th>Received By</th>
+                                    <th class="text-end pe-2">Amount Received</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in ledger.Receipts)
+                                {
+                                    <tr>
+                                        <td class="ps-2 fw-semibold">@r.ReceiveDate.ToString("dd-MMM-yyyy")</td>
+                                        <td>RCP #@r.EntryID</td>
+                                        <td>@r.VoucherMonthDT.ToString("MMMM yyyy") (FV #@r.MainEntryID)</td>
+                                        <td class="text-secondary">@(string.IsNullOrWhiteSpace(r.UserName) ? "-" : r.UserName)</td>
+                                        <td class="text-end pe-2 fw-bold text-success">Rs. @r.AmountReceived.ToString("N0")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                @if (ledger.Advances.Count > 0)
+                {
+                    <h6 class="fw-bold text-primary small text-uppercase mb-2">Advance Fee Deposits (@ledger.Advances.Count)</h6>
+                    <div class="table-responsive">
+                        <table class="table table-hover table-sm align-middle mb-0" style="font-size: 0.86rem; font-variant-numeric: tabular-nums;">
+                            <thead class="table-light text-secondary" style="font-size: 0.78rem; text-transform: uppercase;">
+                                <tr>
+                                    <th class="ps-2">Date</th>
+                                    <th>Advance #</th>
+                                    <th class="text-end pe-2">Amount Deposited</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var a in ledger.Advances)
+                                {
+                                    <tr>
+                                        <td class="ps-2 fw-semibold">@a.DT.ToString("dd-MMM-yyyy")</td>
+                                        <td>ADV #@a.EntryID</td>
+                                        <td class="text-end pe-2 fw-bold text-primary">Rs. @a.Amount.ToString("N0")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+            else if (activeTab == "statement")
+            {
+                @if (ledger.Statement.Count == 0)
+                {
+                    <div class="py-4 text-center text-muted small">No ledger transactions found.</div>
+                }
+                else
+                {
+                    <div class="table-responsive" style="max-height: 48vh; overflow-y: auto;">
+                        <table class="table table-hover table-sm align-middle mb-0" style="font-size: 0.86rem; font-variant-numeric: tabular-nums;">
+                            <thead class="table-light text-secondary sticky-top" style="font-size: 0.78rem; text-transform: uppercase; z-index: 2;">
+                                <tr>
+                                    <th class="ps-2">Date</th>
+                                    <th>Type</th>
+                                    <th>Ref #</th>
+                                    <th>Description</th>
+                                    <th class="text-end">Billed (Dr)</th>
+                                    <th class="text-end">Received (Cr)</th>
+                                    <th class="text-end pe-2">Running Balance</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var row in ledger.Statement)
+                                {
+                                    <tr class="@(row.EntryType == "Payment" || row.EntryType == "Advance" ? "table-success-subtle" : "")">
+                                        <td class="ps-2">@row.Date.ToString("dd-MMM-yyyy")</td>
+                                        <td>
+                                            <span class="badge @(row.EntryType == "Payment" ? "bg-success-subtle text-success" : row.EntryType == "Advance" ? "bg-primary-subtle text-primary" : "bg-secondary-subtle text-dark")">
+                                                @row.EntryType
+                                            </span>
+                                        </td>
+                                        <td>@row.Reference</td>
+                                        <td>@row.Description</td>
+                                        <td class="text-end">@(row.Debit > 0 ? $"Rs. {row.Debit:N0}" : "-")</td>
+                                        <td class="text-end text-success fw-semibold">@(row.Credit > 0 ? $"Rs. {row.Credit:N0}" : "-")</td>
+                                        <td class="text-end pe-2 fw-bold @(row.RunningBalance > 0 ? "text-danger" : "text-success")">
+                                            Rs. @row.RunningBalance.ToString("N0")
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+        </div>
+    }
+</div>
+
+<!-- Voucher Breakdown Modal -->
+@if (inspectedVoucher != null && ledger != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(15, 23, 42, 0.5);">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
+                <div class="modal-header border-bottom py-2 px-3">
+                    <div>
+                        <h6 class="modal-title fw-bold mb-0">Voucher Breakdown — @inspectedVoucher.FeeVoucherDT.ToString("MMMM yyyy")</h6>
+                        <small class="text-secondary">@ledger.Student.StudentName | FV #@inspectedVoucher.MainEntryID | Due: @inspectedVoucher.DueDT.ToString("dd-MMM-yyyy")</small>
+                    </div>
+                    <button type="button" class="btn-close" @onclick="() => inspectedVoucher = null"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <table class="table table-sm table-bordered align-middle mb-2" style="font-size: 0.86rem;">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Fee Head</th>
+                                <th class="text-end">Amount (Rs.)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var line in inspectedVoucher.Lines)
+                            {
+                                <tr class="@(line.FieldType == 1 ? "table-secondary fw-bold" : "")">
+                                    <td>@line.Description</td>
+                                    <td class="text-end">@line.Amount.ToString("N0")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    <div class="d-flex justify-content-between small fw-semibold bg-light p-2 rounded">
+                        <span>Advance Adj: Rs. @inspectedVoucher.AdvanceAdjusted.ToString("N0")</span>
+                        <span class="text-primary">Payable: Rs. @inspectedVoucher.Payable.ToString("N0")</span>
+                        <span class="text-success">Received: Rs. @inspectedVoucher.AmountReceived.ToString("N0")</span>
+                        <span class="text-danger">Balance: Rs. @inspectedVoucher.BalanceDue.ToString("N0")</span>
+                    </div>
+                </div>
+                <div class="modal-footer border-top py-2 px-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => inspectedVoucher = null">Close</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="() => PrintVoucherAsync(inspectedVoucher)">
+                        <i class="fas fa-print me-1"></i> Print Voucher
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}

@@ -40,10 +40,26 @@ public class StudentVoucherDto
     public List<VoucherLineDto> Lines { get; set; } = new();
 }
 
+public class ClassMonthGenerationStatusDto
+{
+    public int ClassID { get; set; }
+    public string ClassName { get; set; } = string.Empty;
+    public int ClassNo { get; set; }
+    public string Section { get; set; } = string.Empty;
+    public int ActiveStudentCount { get; set; }
+    public int FullFeeCount { get; set; }
+    public int SiblingCount { get; set; }
+    public bool IsGenerated { get; set; }
+    public int MainEntryID { get; set; }
+}
+
 public interface IFeeVoucherService
 {
     Task<(bool Exists, int MainEntryId, DateTime DueDT, int NoOfMonths, string Note, List<StudentVoucherDto> Vouchers)> LoadClassVouchersAsync(int year, int month, int classId, string section);
+    Task<List<ClassMonthGenerationStatusDto>> GetMonthClassGenerationSummaryAsync(int year, int month);
     Task<int> GenerateClassVouchersAsync(int year, int month, int classId, string section, DateTime dueDate, int noOfMonths, string note);
+    Task<(int UpdatedCount, int SkippedLockedCount)> BulkUpdateClassBatchChargesAsync(int mainEntryId, List<MonthlyClassOverrideModel> updatedHeads);
+    Task DeleteClassBatchAsync(int mainEntryId);
     Task SaveStudentVoucherAsync(StudentVoucherDto voucher);
     Task UpdateBatchHeaderAsync(int mainEntryId, DateTime dueDate, string note);
     Task<List<StudentVoucherDto>> GetSiblingVouchersForMonthAsync(int year, int month);
@@ -328,6 +344,151 @@ public class FeeVoucherService : IFeeVoucherService
         }
     }
 
+    public async Task<(int UpdatedCount, int SkippedLockedCount)> BulkUpdateClassBatchChargesAsync(
+        int mainEntryId, List<MonthlyClassOverrideModel> updatedHeads)
+    {
+        if (mainEntryId <= 0)
+            throw new InvalidOperationException("Invalid voucher batch.");
+
+        var editableHeads = updatedHeads
+            .Where(h => h.FieldType != 1 && h.FV_T_RefID is not (1 or 5 or 8 or 11))
+            .ToList();
+
+        using var db = _dbFactory.CreateConnection();
+        db.Open();
+        using var trans = db.BeginTransaction();
+        try
+        {
+            DateTime currentDt = await db.ExecuteScalarAsync<DateTime>(
+                "SELECT FeeVoucherDT FROM dbo.FeeVouchers_Main WHERE EntryID = @MainID",
+                new { MainID = mainEntryId }, trans);
+
+            var studentIds = (await db.QueryAsync<int>(
+                "SELECT DISTINCT StudentID FROM dbo.FeeVouchers_Detail WHERE FV_M_RefID = @MainID",
+                new { MainID = mainEntryId }, trans)).ToList();
+
+            int updated = 0;
+            int skippedLocked = 0;
+
+            foreach (int studentId in studentIds)
+            {
+                int rcvCount = await db.ExecuteScalarAsync<int>(
+                    "SELECT COUNT(1) FROM dbo.FeeVouchers_Receiving WHERE FV_M_RefID = @MainID AND StudentID = @StudentID",
+                    new { MainID = mainEntryId, StudentID = studentId }, trans);
+
+                int newerCount = await db.ExecuteScalarAsync<int>(@"
+                    SELECT COUNT(1)
+                    FROM dbo.FeeVouchers_Main m2
+                    INNER JOIN dbo.FeeVouchers_Detail d2 ON d2.FV_M_RefID = m2.EntryID AND d2.StudentID = @StudentID
+                    WHERE m2.FeeVoucherDT > @CurrentDT;",
+                    new { StudentID = studentId, CurrentDT = currentDt }, trans);
+
+                if (rcvCount > 0 || newerCount > 0)
+                {
+                    skippedLocked++;
+                    continue;
+                }
+
+                // Update/insert each edited head for this unlocked student
+                foreach (var head in editableHeads)
+                {
+                    int newAmt = head.IsActive ? head.Amount : 0;
+                    int rows = await db.ExecuteAsync(@"
+                        UPDATE dbo.FeeVouchers_Detail
+                        SET Amount = @Amt, Description = @Desc
+                        WHERE FV_M_RefID = @MainID AND StudentID = @StudentID AND FV_T_RefID = @TId;",
+                        new { Amt = newAmt, Desc = head.Description, MainID = mainEntryId, StudentID = studentId, TId = head.FV_T_RefID }, trans);
+
+                    if (rows == 0 && head.IsActive)
+                    {
+                        await db.ExecuteAsync(@"
+                            INSERT INTO dbo.FeeVouchers_Detail (FV_M_RefID, StudentID, FV_T_RefID, Amount, Description)
+                            VALUES (@MainID, @StudentID, @TId, @Amt, @Desc);",
+                            new { MainID = mainEntryId, StudentID = studentId, TId = head.FV_T_RefID, Amt = newAmt, Desc = head.Description }, trans);
+                    }
+                }
+
+                // Reload student lines in exact template order & recalculate Sub-Total / Grand Total
+                var lines = (await db.QueryAsync<VoucherLineDto>(@"
+                    SELECT d.EntryID, d.FV_T_RefID,
+                           ISNULL(NULLIF(LTRIM(RTRIM(d.Description)), ''), t.Description) AS Description,
+                           ISNULL(t.FieldType, 0) AS FieldType,
+                           ISNULL(d.Amount, 0) AS Amount
+                    FROM dbo.FeeVouchers_Detail d
+                    LEFT JOIN dbo.FeeVoucher_Template t ON t.EntryID = d.FV_T_RefID
+                    WHERE d.FV_M_RefID = @MainID AND d.StudentID = @StudentID
+                    ORDER BY ISNULL(t.SortOrder, d.FV_T_RefID), d.FV_T_RefID;",
+                    new { MainID = mainEntryId, StudentID = studentId }, trans)).ToList();
+
+                RecalculateTotals(lines);
+
+                foreach (var totLine in lines.Where(l => l.FieldType == 1))
+                {
+                    await db.ExecuteAsync(
+                        "UPDATE dbo.FeeVouchers_Detail SET Amount = @Amt WHERE EntryID = @EntryID;",
+                        new { Amt = totLine.Amount, totLine.EntryID }, trans);
+                }
+
+                updated++;
+            }
+
+            trans.Commit();
+            return (updated, skippedLocked);
+        }
+        catch
+        {
+            trans.Rollback();
+            throw;
+        }
+    }
+
+    public async Task DeleteClassBatchAsync(int mainEntryId)
+    {
+        if (mainEntryId <= 0)
+            throw new InvalidOperationException("Invalid voucher batch.");
+
+        using var db = _dbFactory.CreateConnection();
+        db.Open();
+        using var trans = db.BeginTransaction();
+        try
+        {
+            int rcvCount = await db.ExecuteScalarAsync<int>(
+                "SELECT COUNT(1) FROM dbo.FeeVouchers_Receiving WHERE FV_M_RefID = @MainID",
+                new { MainID = mainEntryId }, trans);
+
+            if (rcvCount > 0)
+                throw new InvalidOperationException("Cannot delete this batch because fee payments have already been received against it. Use 'Bulk Edit Class' instead.");
+
+            DateTime currentDt = await db.ExecuteScalarAsync<DateTime>(
+                "SELECT FeeVoucherDT FROM dbo.FeeVouchers_Main WHERE EntryID = @MainID",
+                new { MainID = mainEntryId }, trans);
+
+            int newerCount = await db.ExecuteScalarAsync<int>(@"
+                SELECT COUNT(1)
+                FROM dbo.FeeVouchers_Detail d1
+                INNER JOIN dbo.FeeVouchers_Detail d2 ON d2.StudentID = d1.StudentID
+                INNER JOIN dbo.FeeVouchers_Main m2 ON m2.EntryID = d2.FV_M_RefID
+                WHERE d1.FV_M_RefID = @MainID
+                  AND m2.FeeVoucherDT > @CurrentDT;",
+                new { MainID = mainEntryId, CurrentDT = currentDt }, trans);
+
+            if (newerCount > 0)
+                throw new InvalidOperationException("Cannot delete this batch because a newer month's vouchers have already been generated for one or more students.");
+
+            await db.ExecuteAsync("DELETE FROM dbo.FeeVouchers_Main_Students_Advances_Adjustments WHERE FV_M_RefID = @MainID;", new { MainID = mainEntryId }, trans);
+            await db.ExecuteAsync("DELETE FROM dbo.FeeVouchers_Detail WHERE FV_M_RefID = @MainID;", new { MainID = mainEntryId }, trans);
+            await db.ExecuteAsync("DELETE FROM dbo.FeeVouchers_Main_Months WHERE FV_M_RefID = @MainID;", new { MainID = mainEntryId }, trans);
+            await db.ExecuteAsync("DELETE FROM dbo.FeeVouchers_Main WHERE EntryID = @MainID;", new { MainID = mainEntryId }, trans);
+
+            trans.Commit();
+        }
+        catch
+        {
+            trans.Rollback();
+            throw;
+        }
+    }
+
     public async Task SaveStudentVoucherAsync(StudentVoucherDto voucher)
     {
         RecalculateTotals(voucher.Lines);
@@ -395,7 +556,9 @@ public class FeeVoucherService : IFeeVoucherService
                    ISNULL(NULLIF(LTRIM(RTRIM(d.Description)), ''), t.Description) AS Description,
                    ISNULL(t.FieldType, 0) AS FieldType,
                    ISNULL(d.Amount, 0) AS Amount,
-                   s.StudentName, ISNULL(s.FatherName, '') AS FatherName, ISNULL(s.FatherCNIC, '') AS FatherCNIC,
+                   s.StudentName, ISNULL(s.FatherName, '') AS FatherName,
+                   LTRIM(RTRIM(ISNULL(s.FatherCNIC, ''))) AS FatherCNIC,
+                   ISNULL(s.Sibling_RefID, 0) AS Sibling_RefID,
                    ISNULL(s.CellPhoneNo, '') AS CellPhoneNo,
                    c.ClassName, ISNULL(s.Section, '') AS Section,
                    m.FeeVoucherDT, ISNULL(m.DueDT, DATEADD(DAY, 10, m.FeeVoucherDT)) AS DueDT,
@@ -407,12 +570,19 @@ public class FeeVoucherService : IFeeVoucherService
             LEFT JOIN dbo.FeeVoucher_Template t ON t.EntryID = d.FV_T_RefID
             WHERE YEAR(m.FeeVoucherDT) = @Year AND MONTH(m.FeeVoucherDT) = @Month
               AND ISNULL(s.Sibling, 0) = 1
-              AND LTRIM(RTRIM(ISNULL(s.FatherCNIC, ''))) <> ''
-            ORDER BY s.FatherCNIC, s.StudentName, ISNULL(t.SortOrder, d.FV_T_RefID);",
+            ORDER BY CASE WHEN LTRIM(RTRIM(ISNULL(s.FatherCNIC, ''))) <> '' THEN 0 ELSE 1 END,
+                     s.FatherCNIC, s.StudentName, ISNULL(t.SortOrder, d.FV_T_RefID);",
             new { Year = year, Month = month })).ToList();
 
         return rows
-            .GroupBy(r => (string)r.FatherCNIC)
+            .GroupBy(r =>
+            {
+                string cnic = ((string)(r.FatherCNIC ?? string.Empty)).Trim();
+                if (!string.IsNullOrEmpty(cnic)) return $"CNIC:{cnic}";
+                int sibRef = (int)r.Sibling_RefID;
+                if (sibRef > 0) return $"REF:{sibRef}";
+                return $"STU:{(int)r.StudentID}";
+            })
             .Select(family =>
             {
                 var first = family.First();
@@ -438,10 +608,10 @@ public class FeeVoucherService : IFeeVoucherService
                     StudentID = (int)first.StudentID,
                     StudentName = string.Join(" + ", names),
                     FatherName = (string)(first.FatherName ?? string.Empty),
-                    FatherCNIC = family.Key,
+                    FatherCNIC = (string)(first.FatherCNIC ?? string.Empty),
                     CellPhoneNo = (string)(first.CellPhoneNo ?? string.Empty),
-                    ClassName = "Sibling Group",
-                    Section = string.Empty,
+                    ClassName = names.Count > 1 ? "Sibling Group" : (string)(first.ClassName ?? "Sibling"),
+                    Section = names.Count > 1 ? string.Empty : (string)(first.Section ?? string.Empty),
                     Sibling = true,
                     FeeVoucherDT = (DateTime)first.FeeVoucherDT,
                     DueDT = (DateTime)first.DueDT,
@@ -452,6 +622,48 @@ public class FeeVoucherService : IFeeVoucherService
                 };
             })
             .ToList();
+    }
+
+    public async Task<List<ClassMonthGenerationStatusDto>> GetMonthClassGenerationSummaryAsync(int year, int month)
+    {
+        using var db = _dbFactory.CreateConnection();
+        const string sql = @"
+            WITH ActiveGroups AS (
+                SELECT s.ClassID,
+                       ISNULL(LTRIM(RTRIM(s.Section)), '') AS Section,
+                       COUNT(1) AS ActiveStudentCount,
+                       SUM(CASE WHEN ISNULL(s.Sibling, 0) = 0 THEN 1 ELSE 0 END) AS FullFeeCount,
+                       SUM(CASE WHEN ISNULL(s.Sibling, 0) = 1 THEN 1 ELSE 0 END) AS SiblingCount
+                FROM dbo.Students s
+                WHERE ISNULL(s.Active, 0) = 1
+                GROUP BY s.ClassID, ISNULL(LTRIM(RTRIM(s.Section)), '')
+            ),
+            GeneratedBatches AS (
+                SELECT m.ClassID,
+                       ISNULL(LTRIM(RTRIM(m.Section)), '') AS Section,
+                       MAX(m.EntryID) AS MainEntryID
+                FROM dbo.FeeVouchers_Main m
+                LEFT JOIN dbo.FeeVouchers_Main_Months mm ON mm.FV_M_RefID = m.EntryID
+                WHERE (YEAR(m.FeeVoucherDT) = @Year AND MONTH(m.FeeVoucherDT) = @Month)
+                   OR (YEAR(mm.FeeVoucherDT) = @Year AND MONTH(mm.FeeVoucherDT) = @Month)
+                GROUP BY m.ClassID, ISNULL(LTRIM(RTRIM(m.Section)), '')
+            )
+            SELECT c.EntryID AS ClassID,
+                   c.ClassName,
+                   ISNULL(c.ClassNo, 999) AS ClassNo,
+                   ISNULL(ag.Section, ISNULL(gb.Section, '')) AS Section,
+                   ISNULL(ag.ActiveStudentCount, 0) AS ActiveStudentCount,
+                   ISNULL(ag.FullFeeCount, 0) AS FullFeeCount,
+                   ISNULL(ag.SiblingCount, 0) AS SiblingCount,
+                   CASE WHEN gb.MainEntryID IS NOT NULL THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS IsGenerated,
+                   ISNULL(gb.MainEntryID, 0) AS MainEntryID
+            FROM dbo.Classes c
+            LEFT JOIN ActiveGroups ag ON ag.ClassID = c.EntryID
+            LEFT JOIN GeneratedBatches gb ON gb.ClassID = c.EntryID AND (ag.Section IS NULL OR ag.Section = gb.Section)
+            WHERE ag.ActiveStudentCount > 0 OR gb.MainEntryID IS NOT NULL
+            ORDER BY ISNULL(c.ClassNo, 999), c.ClassName, ISNULL(ag.Section, ISNULL(gb.Section, ''));";
+
+        return (await db.QueryAsync<ClassMonthGenerationStatusDto>(sql, new { Year = year, Month = month })).ToList();
     }
 
     public static void RecalculateTotals(List<VoucherLineDto> lines)

@@ -28,6 +28,7 @@ public interface IPdfReportService
     byte[] GenerateStudentListPdf(List<StudentModel> students, string filterSummary, SchoolAppSettings settings);
     byte[] GenerateExpenseListPdf(List<ExpensePurchaseModel> expenses, string dateRange, string typeLabel, SchoolAppSettings settings);
     byte[] GenerateExpenseSlipPdf(ExpensePurchaseModel expense, SchoolAppSettings settings);
+    byte[] GenerateStudentLedgerPdf(StudentLedgerDto ledger, SchoolAppSettings settings);
 }
 
 public class PdfReportService : IPdfReportService
@@ -723,6 +724,104 @@ public class PdfReportService : IPdfReportService
                             c.Item().PaddingTop(3).Text("Principal Approval").FontSize(8.5f);
                         });
                     });
+                });
+            });
+        }).GeneratePdf();
+    }
+
+    public byte[] GenerateStudentLedgerPdf(StudentLedgerDto ledger, SchoolAppSettings settings)
+    {
+        var s = ledger.Student;
+        return Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4);
+                page.Margin(24);
+                page.DefaultTextStyle(x => x.FontFamily("Calibri").FontSize(9.2f));
+
+                page.Header().Column(col =>
+                {
+                    col.Item().Row(r =>
+                    {
+                        r.RelativeItem().Column(c =>
+                        {
+                            c.Item().Text(settings.SchoolName).Bold().FontSize(14f);
+                            c.Item().Text("STUDENT FEE LEDGER STATEMENT").Bold().FontSize(10.5f).FontColor(Colors.Blue.Darken2);
+                        });
+                        r.ConstantItem(140).AlignRight().Column(c =>
+                        {
+                            c.Item().Text($"Printed: {DateTime.Now:dd-MMM-yyyy}").FontSize(8.5f).FontColor(Colors.Grey.Darken1);
+                            c.Item().Text($"Student ID: #{s.EntryID}").Bold().FontSize(9.5f);
+                        });
+                    });
+
+                    col.Item().PaddingTop(6).Border(0.75f).BorderColor(Colors.Grey.Lighten1).Background(Colors.Grey.Lighten4).Padding(6).Row(r =>
+                    {
+                        r.RelativeItem().Column(c =>
+                        {
+                            c.Item().Text(t => { t.Span("Student: ").Bold(); t.Span(s.StudentName); });
+                            c.Item().Text(t => { t.Span("Father: ").Bold(); t.Span(s.FatherName ?? "-"); });
+                            c.Item().Text(t => { t.Span("Class: ").Bold(); t.Span($"{s.ClassName} ({s.Section}) | Phone: {s.CellPhoneNo ?? "-"}"); });
+                        });
+                        r.ConstantItem(200).AlignRight().Column(c =>
+                        {
+                            c.Item().Text(t => { t.Span("Total Billed: ").Bold(); t.Span($"Rs. {ledger.TotalOwnChargesBilled:N0}"); });
+                            c.Item().Text(t => { t.Span("Total Received: ").Bold(); t.Span($"Rs. {ledger.TotalReceivedAll:N0}").FontColor(Colors.Green.Darken2); });
+                            c.Item().Text(t => { t.Span("Current Balance Due: ").Bold(); t.Span($"Rs. {ledger.CurrentBalanceDue:N0}").Bold().FontColor(ledger.CurrentBalanceDue > 0 ? Colors.Red.Darken2 : Colors.Green.Darken2); });
+                        });
+                    });
+                });
+
+                page.Content().PaddingTop(10).Table(t =>
+                {
+                    t.ColumnsDefinition(c =>
+                    {
+                        c.ConstantColumn(68);
+                        c.ConstantColumn(58);
+                        c.ConstantColumn(62);
+                        c.RelativeColumn();
+                        c.ConstantColumn(68);
+                        c.ConstantColumn(68);
+                        c.ConstantColumn(74);
+                    });
+
+                    t.Header(h =>
+                    {
+                        void Hdr(string txt, bool right = false)
+                        {
+                            var cell = h.Cell().Background(Colors.Blue.Darken2).Padding(4);
+                            if (right) cell.AlignRight().Text(txt).Bold().FontColor(Colors.White).FontSize(8.5f);
+                            else cell.Text(txt).Bold().FontColor(Colors.White).FontSize(8.5f);
+                        }
+                        Hdr("Date");
+                        Hdr("Type");
+                        Hdr("Ref #");
+                        Hdr("Description");
+                        Hdr("Billed (Dr)", true);
+                        Hdr("Received (Cr)", true);
+                        Hdr("Balance", true);
+                    });
+
+                    foreach (var row in ledger.Statement)
+                    {
+                        var bg = row.EntryType == "Payment" || row.EntryType == "Advance" ? Colors.Green.Lighten5 : Colors.White;
+                        t.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(row.Date.ToString("dd-MMM-yyyy"));
+                        t.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(row.EntryType).Bold();
+                        t.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(row.Reference);
+                        t.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(row.Description);
+                        t.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).AlignRight().Text(row.Debit > 0 ? row.Debit.ToString("N0") : "-");
+                        t.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).AlignRight().Text(row.Credit > 0 ? row.Credit.ToString("N0") : "-").FontColor(Colors.Green.Darken2);
+                        t.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).AlignRight().Text(row.RunningBalance.ToString("N0")).Bold();
+                    }
+                });
+
+                page.Footer().AlignCenter().Text(x =>
+                {
+                    x.Span("Page ");
+                    x.CurrentPageNumber();
+                    x.Span(" of ");
+                    x.TotalPages();
                 });
             });
         }).GeneratePdf();

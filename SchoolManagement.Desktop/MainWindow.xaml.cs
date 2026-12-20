@@ -42,15 +42,25 @@ public partial class MainWindow : Window
         menu.Items.Add("Exit Completely", null, (_, _) => ExitApplication());
         _trayIcon.ContextMenuStrip = menu;
         _trayIcon.DoubleClick += (_, _) => RestoreWindow();
+        _trayIcon.MouseClick += (_, args) =>
+        {
+            if (args.Button == Forms.MouseButtons.Left)
+                RestoreWindow();
+        };
     }
 
     private void RestoreWindow()
     {
         Dispatcher.Invoke(() =>
         {
-            Show();
-            WindowState = WindowState.Maximized;
+            if (!IsVisible)
+                Show();
+            if (WindowState == WindowState.Minimized)
+                WindowState = WindowState.Maximized;
             Activate();
+            Topmost = true;
+            Topmost = false;
+            Focus();
         });
     }
 
@@ -66,33 +76,15 @@ public partial class MainWindow : Window
         Dispatcher.Invoke(() => System.Windows.Application.Current.Shutdown());
     }
 
-    protected override async void OnClosing(CancelEventArgs e)
+    protected override void OnClosing(CancelEventArgs e)
     {
         if (!_isReallyExiting)
         {
-            bool minimizeToTray = true;
-            try
-            {
-                var settingsService = App.Services.GetRequiredService<ISettingsService>();
-                var settings = await settingsService.GetSettingsAsync();
-                minimizeToTray = settings.MinimizeToTray;
-            }
-            catch
-            {
-                minimizeToTray = false;
-            }
-
-            if (minimizeToTray)
-            {
-                e.Cancel = true;
-                Hide();
-                _trayIcon?.ShowBalloonTip(
-                    2500,
-                    "School Management System",
-                    "Minimized to system tray so scheduled Email & WhatsApp alerts stay active.",
-                    Forms.ToolTipIcon.Info);
-                return;
-            }
+            // IMPORTANT: Cancel synchronously BEFORE any async DB call,
+            // otherwise WPF closes the window and shuts down the app while awaiting!
+            e.Cancel = true;
+            _ = HandleCloseRequestAsync();
+            return;
         }
 
         if (_trayIcon != null)
@@ -102,5 +94,41 @@ public partial class MainWindow : Window
             _trayIcon = null;
         }
         base.OnClosing(e);
+    }
+
+    private async Task HandleCloseRequestAsync()
+    {
+        bool minimizeToTray = true;
+        try
+        {
+            var settingsService = App.Services.GetRequiredService<ISettingsService>();
+            var settings = await settingsService.GetSettingsAsync();
+            minimizeToTray = settings.MinimizeToTray;
+        }
+        catch
+        {
+            minimizeToTray = false;
+        }
+
+        if (minimizeToTray)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                Hide();
+                if (_trayIcon != null)
+                {
+                    _trayIcon.Visible = true;
+                    _trayIcon.ShowBalloonTip(
+                        2500,
+                        "School Management System",
+                        "Minimized to system tray. Click the tray icon to reopen.",
+                        Forms.ToolTipIcon.Info);
+                }
+            });
+        }
+        else
+        {
+            ExitApplication();
+        }
     }
 }

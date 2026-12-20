@@ -9,12 +9,15 @@ namespace SchoolManagement.Desktop.Pages;
 public partial class Settings : ComponentBase
 {
     [Inject] private ISettingsService SettingsService { get; set; } = null!;
+    [Inject] private IWhatsAppGatewayService WhatsAppGateway { get; set; } = null!;
     [Inject] private ToastService ToastService { get; set; } = null!;
 
     private SchoolAppSettings settings = new();
     private bool isLoading = true;
     private bool isSaving;
     private bool isBackingUp;
+    private bool isCheckingWa;
+    private WhatsAppGatewayStatus? waStatus;
 
     protected override async Task OnInitializedAsync()
     {
@@ -68,6 +71,26 @@ public partial class Settings : ComponentBase
         finally
         {
             isBackingUp = false;
+        }
+    }
+
+    private async Task CheckWhatsAppStatusAsync()
+    {
+        if (isCheckingWa) return;
+        isCheckingWa = true;
+        try
+        {
+            waStatus = await WhatsAppGateway.GetStatusAsync(settings.WhatsAppApiUrl);
+            if (waStatus.IsConnected)
+                ToastService.ShowSuccess("WhatsApp Connected", "WhatsApp service is online and ready to send fee vouchers.");
+            else if (waStatus.Status == "QR_READY")
+                ToastService.ShowWarning("Scan QR Code", "WhatsApp service is running. Scan the QR code shown below.");
+            else
+                ToastService.ShowWarning("WhatsApp Not Ready", waStatus.Error ?? $"Status: {waStatus.Status}");
+        }
+        finally
+        {
+            isCheckingWa = false;
         }
     }
 }

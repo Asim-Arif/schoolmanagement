@@ -18,7 +18,7 @@ public class SchoolAppSettings
     public int DefaultLateFine { get; set; } = 600;
     public int DefaultDueDay { get; set; } = 10;
     public string DefaultVoucherNote { get; set; } = string.Empty;
-    public string WhatsAppApiUrl { get; set; } = "http://localhost:3000";
+    public string WhatsAppApiUrl { get; set; } = "http://127.0.0.1:3001";
     public bool WhatsAppEnabled { get; set; }
     public string SmtpHost { get; set; } = string.Empty;
     public int SmtpPort { get; set; } = 587;

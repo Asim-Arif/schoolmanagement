@@ -41,6 +41,8 @@ public partial class App : System.Windows.Application
         serviceCollection.AddSingleton<IFeeReceivingService, FeeReceivingService>();
         serviceCollection.AddSingleton<IExpenseService, ExpenseService>();
         serviceCollection.AddSingleton<IReportQueryService, ReportQueryService>();
+        serviceCollection.AddSingleton<IStudentLedgerService, StudentLedgerService>();
+        serviceCollection.AddSingleton<IWhatsAppGatewayService, WhatsAppGatewayService>();
         serviceCollection.AddSingleton<IPdfReportService, PdfReportService>();
         serviceCollection.AddSingleton<IAlertSchedulerService, AlertSchedulerService>();
 

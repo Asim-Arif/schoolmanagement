@@ -101,7 +101,7 @@ GO
     SELECT 'DefaultLateFine',  N'600' UNION ALL
     SELECT 'DefaultDueDay',    N'10' UNION ALL
     SELECT 'DefaultVoucherNote', N'' UNION ALL
-    SELECT 'WhatsAppApiUrl',   N'http://localhost:3000' UNION ALL
+    SELECT 'WhatsAppApiUrl',   N'http://127.0.0.1:3001' UNION ALL
     SELECT 'WhatsAppEnabled',  N'False' UNION ALL
     SELECT 'SmtpHost',         N'' UNION ALL
     SELECT 'SmtpPort',         N'587' UNION ALL
